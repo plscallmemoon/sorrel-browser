@@ -449,6 +449,21 @@ $('#shield').onclick = async () => {
 };
 $('#themeBtn').onclick = (e) => switchTheme(e);
 for (const b of $$('.wb')) b.onclick = () => window.api.win(b.dataset.w);
+// dragging the title bar while in fullscreen drops back to a normal window that follows the mouse
+$('#titlebar').addEventListener('pointerdown', (e) => {
+  if (!body.classList.contains('winfull') || e.button !== 0 || e.target.closest('button, .tab')) return;
+  const tb = e.currentTarget, sx = e.screenX, sy = e.screenY;
+  let started = false;
+  const move = (ev) => {
+    if (!started) {
+      if (Math.hypot(ev.screenX - sx, ev.screenY - sy) < 6) return;
+      started = true; tb.setPointerCapture(e.pointerId);
+      window.api.winDrag('start', { sx: ev.screenX, sy: ev.screenY, ratio: e.clientX / window.innerWidth, oy: e.clientY });
+    } else window.api.winDrag('move', { sx: ev.screenX, sy: ev.screenY });
+  };
+  const up = () => { tb.removeEventListener('pointermove', move); tb.removeEventListener('pointerup', up); tb.removeEventListener('pointercancel', up); if (started) window.api.winDrag('end', {}); };
+  tb.addEventListener('pointermove', move); tb.addEventListener('pointerup', up); tb.addEventListener('pointercancel', up);
+});
 for (const b of $$('.pbtn')) b.onclick = () => S.panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel);
 
 function switchTheme(e) {
@@ -499,6 +514,7 @@ document.addEventListener('keydown', (e) => {
   else if ((c && k === 'r') || k === 'f5') a = 'reload'; else if (c && k === 'd') a = 'bookmark'; else if (c && k === 'h') a = 'history';
   else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
   else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
+  else if (k === 'escape' && body.classList.contains('winfull') && !S.panel) { window.api.win('full'); return; }
   else if (k === 'escape' && S.panel && document.activeElement !== addr) { closePanel(); return; }
   if (a) { e.preventDefault(); shortcut(a); }
 });

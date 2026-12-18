@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   init: () => ipcRenderer.invoke('init'),
   ready: () => ipcRenderer.send('ui:ready'),
   win: (a) => ipcRenderer.send('win', a),
+  winDrag: (a, d) => ipcRenderer.send('win:drag', a, d),
   layout: (l) => ipcRenderer.send('layout', l),
   tab: (a, id, arg) => ipcRenderer.send('tab', a, id, arg),
   suggest: (q) => ipcRenderer.invoke('suggest', q),

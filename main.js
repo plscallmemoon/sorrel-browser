@@ -650,6 +650,26 @@ function setupIpc() {
     else if (a === 'full') win.setFullScreen(!win.isFullScreen());
     else if (a === 'close') win.close();
   });
+  // leave fullscreen by dragging the title bar, window then follows the mouse
+  let fsDrag = null;
+  ipcMain.on('win:drag', (e, a, d) => {
+    if (!isUI(e) || !win) return;
+    if (a === 'start' && win.isFullScreen()) {
+      fsDrag = { ready: false, ox: 0, oy: d.oy, last: d };
+      const place = () => {
+        if (!fsDrag || !win) return;
+        if (win.isMaximized()) win.unmaximize();
+        const nb = win.getNormalBounds();
+        fsDrag.ox = Math.round(nb.width * d.ratio); fsDrag.ready = true;
+        win.setBounds({ x: Math.round(fsDrag.last.sx - fsDrag.ox), y: Math.round(fsDrag.last.sy - fsDrag.oy), width: nb.width, height: nb.height });
+      };
+      win.once('leave-full-screen', () => setTimeout(place, 30));
+      win.setFullScreen(false);
+    } else if (a === 'move' && fsDrag) {
+      fsDrag.last = d;
+      if (fsDrag.ready) win.setPosition(Math.round(d.sx - fsDrag.ox), Math.round(d.sy - fsDrag.oy));
+    } else if (a === 'end') fsDrag = null;
+  });
   ipcMain.on('layout', (e, l) => { if (!isUI(e)) return; layout = Object.assign(layout, l); applyLayout(false); });
 
   ipcMain.on('tab', (e, a, id, arg) => {

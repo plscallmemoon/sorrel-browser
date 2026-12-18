@@ -128,6 +128,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 body.winfull .wb .fs-in { opacity: 0; transform: scale(.6); } body.winfull .wb .fs-out { opacity: 1; }
 body.maxed .wb .mx-1 { transform: translate(-1.5px, 1.5px) scale(.85); } body.maxed .wb .mx-2 { opacity: 1; }
 
+/* in fullscreen (F11) the title bar is moved by hand so dragging it leaves fullscreen */
+body.winfull #titlebar, body.winfull .drag-fill { -webkit-app-region: no-drag; }
+
 /* ---------- toolbar ---------- */
 #toolbar {
   position: fixed; top: 42px; left: 0; right: 0; height: 46px; display: flex; align-items: center; gap: 4px;

@@ -24,7 +24,7 @@
 * **Bookmarks, history and downloads** in one side panel with search, sorting, multi select, swipe to delete and undo
 * **Encrypted password vault**: offers to save logins, fills them on the matching site, password generator and strength meter, change master password, recovery with recovery code **plus** security question, brute force lockout, auto lock (also when Windows locks), CSV import from other browsers, encrypted backup
 * **Your colours**: pick any accent colour, the whole palette (background, panels, text) is derived from it. Dark and light mode, optional tinted background
-* **Frameless window** with its own title bar, rounded corners on Windows 11, fullscreen button
+* **Frameless window** with its own title bar, rounded corners on Windows 11. Maximise button, F11 or video for fullscreen, drag the title bar to leave fullscreen
 * **Privacy and security settings**: HTTPS first, ask before sites use camera, microphone, location or notifications (with a list to manage them), Global Privacy Control, private tabs (Ctrl+Shift+N), clear history or cookies on close, stay signed in
 * **System**: start with Windows, optionally minimised
 * **6 languages**: English (default), Deutsch, Español, Français, 中文, 日本語. Switch any time in the settings, no restart needed
