@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Seite nicht erreichbar</title><link rel="stylesheet" href="page.css"></head>
+<body class="dark">
+<div id="spot"></div>
+<main>
+  <div class="logo"><img src="logo.png" alt="" style="opacity:.9;filter:grayscale(.3)"></div>
+  <h1 id="h">Uff, die Seite lädt nicht</h1>
+  <div class="err"><span id="msg"></span><br><span id="c"></span></div>
+  <button class="btn" id="r">Nochmal versuchen</button>
+</main>
+<script src="i18n.js"></script>
+<script src="palette.js"></script>
+<script>
+  const p = new URLSearchParams(location.search);
+  const u = p.get('u') || '';
+  const fill = () => {
+    const T = I18N.t;
+    document.title = T('Seite nicht erreichbar');
+    document.getElementById('h').textContent = T('Uff, die Seite lädt nicht');
+    document.getElementById('r').textContent = T('Nochmal versuchen');
+    const msg = document.getElementById('msg'); msg.textContent = '';
+    const parts = T("Wir haben's versucht, aber {0} antwortet nicht.", '\u0000').split('\u0000');
+    const code = document.createElement('code'); code.textContent = u;
+    msg.append(parts[0], code, parts[1] || '');
+  };
+  fill();
+  document.getElementById('c').textContent = p.get('c') || '';
+  document.getElementById('r').onclick = () => { if (u) location.href = u; };
+  const spot = document.getElementById('spot');
+  document.addEventListener('pointermove', e => { spot.style.setProperty('--mx', e.clientX + 'px'); spot.style.setProperty('--my', e.clientY + 'px'); }, { passive: true });
+  if (window.home) window.home.data().then(d => { I18N.setLang(d.lang || 'en'); fill(); document.body.className = d.theme === 'light' ? 'light' : 'dark'; const pl = Palette.applyPalette(document.body, d.accent, d.theme, d.tint !== false); document.body.style.setProperty('--bg', pl.page); });
+</script>
+</body>
+</html>

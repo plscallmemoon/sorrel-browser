@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<link rel="stylesheet" href="style.css">
+<title>Browser</title>
+</head>
+<body class="dark">
+<div id="spot"></div>
+
+<header id="titlebar">
+  <div class="brand" title=""><img src="logo.png" alt=""></div>
+  <div id="tabstrip">
+    <div id="indicator"></div>
+    <div id="tabs"></div>
+    <button id="newTab" class="ib press" data-tt="Neuer Tab (Strg+T)">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+  <div class="drag-fill"></div>
+  <div class="winbtns">
+    <button data-w="full" class="wb" data-tt="Vollbild (F11)"><svg viewBox="0 0 24 24"><path class="fs-in" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="fs-out" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+    <button data-w="min" class="wb" data-tt="Minimieren"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button data-w="max" class="wb" data-tt="Maximieren"><svg viewBox="0 0 24 24"><rect class="mx-1" x="6" y="6" width="12" height="12" rx="2.5"/><path class="mx-2" d="M9 6V5.5A1.5 1.5 0 0 1 10.5 4H18a2 2 0 0 1 2 2v7.5a1.5 1.5 0 0 1-1.5 1.5H18"/></svg></button>
+    <button data-w="close" class="wb close" data-tt="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+</header>
+
+<nav id="toolbar">
+  <button id="back" class="ib mag press" data-tt="Zurück (Alt+←)"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+  <button id="forward" class="ib mag press" data-tt="Vorwärts (Alt+→)"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button>
+  <button id="reload" class="ib mag press" data-tt="Neu laden (F5)">
+    <svg viewBox="0 0 24 24"><g class="r-ico"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5V8h-3.5"/></g><g class="s-ico"><path d="M7 7l10 10M17 7L7 17"/></g></svg>
+  </button>
+  <button id="home" class="ib mag press" data-tt="Startseite"><svg viewBox="0 0 24 24"><path d="M4 11.5L12 5l8 6.5"/><path d="M6.5 10v8.5h11V10"/></svg></button>
+
+  <div id="omni">
+    <span id="secure" title=""><svg viewBox="0 0 24 24"><g class="lk-closed"><rect x="6" y="10.5" width="12" height="9" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></g><g class="lk-search"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/></g><g class="lk-warn"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></g></svg></span>
+    <input id="addr" spellcheck="false" autocomplete="off" placeholder="Suchen oder Link eingeben">
+    <button id="keyBtn" class="mini press" data-tt="Passwort einfügen"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H20M17 12v3M20 12v2.5"/></svg><span class="kcount"></span></button>
+    <button id="star" class="mini press" data-tt="Lesezeichen (Strg+D)"><svg viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.6l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z"/></svg></button>
+  </div>
+
+  <button id="shield" class="ib expand press" data-tt="Adblocker">
+    <svg viewBox="0 0 24 24"><path class="sh" d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/><path class="sh-ok" d="M8.8 12.2l2.2 2.2 4.4-4.6"/><path class="sh-off" d="M5 5l14 14"/></svg>
+    <span class="odo" id="odo"></span><span class="xlabel" data-t="geblockt">geblockt</span>
+  </button>
+  <div class="sep"></div>
+  <button class="ib mag press pbtn" data-panel="bookmarks" data-tt="Lesezeichen"><svg viewBox="0 0 24 24"><path d="M7 4.5h10v15l-5-3.5-5 3.5z"/></svg></button>
+  <button class="ib mag press pbtn" data-panel="history" data-tt="Verlauf (Strg+H)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4.3l3 1.8"/></svg></button>
+  <button class="ib mag press pbtn" data-panel="downloads" data-tt="Downloads (Strg+J)" id="dlBtn">
+    <svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/><circle class="ring-fg" cx="18" cy="18" r="16"/></svg>
+    <svg viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg><span class="badge"></span>
+  </button>
+  <button class="ib mag press pbtn" data-panel="vault" data-tt="Passwort Tresor"><svg viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="14" rx="3"/><circle cx="12" cy="12" r="3"/><path d="M12 9v-1M12 16v-1M15 12h1M8 12h1"/></svg></button>
+  <button class="ib mag press pbtn" data-panel="settings" data-tt="Einstellungen"><svg viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  <button id="themeBtn" class="ib mag press" data-tt="Design wechseln">
+    <svg viewBox="0 0 24 24"><mask id="mm"><rect width="24" height="24" fill="#fff"/><circle class="moon-cut" cx="17" cy="7" r="5" fill="#000"/></mask><circle class="sun-core" cx="12" cy="12" r="5" mask="url(#mm)"/><g class="rays"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg>
+  </button>
+  <div id="progress"><i></i></div>
+</nav>
+
+<div id="infobar"></div>
+<div id="stage"><div class="stage-logo"><img src="logo.png" alt=""></div></div>
+
+<aside id="panel">
+  <div class="seg" id="seg">
+    <i class="seg-ind"></i>
+    <button data-p="bookmarks" data-t="Lesezeichen">Lesezeichen</button>
+    <button data-p="history" data-t="Verlauf">Verlauf</button>
+    <button data-p="downloads" data-t="Downloads">Downloads</button>
+    <button data-p="vault" data-t="Tresor">Tresor</button>
+    <button data-p="settings"><svg viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </div>
+  <button class="ib press panel-close" id="panelClose" data-tt="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  <div class="panes" id="panes"></div>
+  <div id="floatbar"><span class="fcount"><span id="fnum">0</span> <span data-t="ausgewählt">ausgewählt</span></span><button class="fb-del press" data-t="Löschen">Löschen</button><button class="fb-x press" data-tt="Auswahl aufheben"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="toasts"></div>
+</aside>
+
+<div id="particles"></div>
+<script src="i18n.js"></script>
+<script src="palette.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

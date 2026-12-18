@@ -1,0 +1,74 @@
+{
+  "name": "sorrel-browser",
+  "version": "1.0.0",
+  "description": "A small, privacy friendly desktop browser built on Electron with a built in ad blocker, encrypted password vault and customizable colours.",
+  "scripts": {
+    "start": "electron .",
+    "brand": "node scripts/apply-brand.js",
+    "dist": "electron-builder --win portable --x64",
+    "dist:installer": "electron-builder --win nsis --x64"
+  },
+  "keywords": [
+    "browser",
+    "electron",
+    "adblock",
+    "privacy",
+    "password-manager"
+  ],
+  "author": "plscallmemoon",
+  "license": "MIT",
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "cross-fetch": "^4.1.0"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "productName": "Sorrel",
+  "build": {
+    "appId": "org.sorrel.browser",
+    "productName": "Sorrel",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload-ui.js",
+      "preload-tab.js",
+      "brand.json",
+      "ui/**",
+      "pages/**",
+      "build/icon.png",
+      "package.json",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "Sorrel.exe"
+    },
+    "portable": {
+      "unpackDirName": "Sorrel"
+    },
+    "afterPack": "build/afterPack.js",
+    "asar": true,
+    "compression": "normal"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/plscallmemoon/sorrel-browser.git"
+  },
+  "homepage": "https://github.com/plscallmemoon/sorrel-browser",
+  "main": "main.js"
+}

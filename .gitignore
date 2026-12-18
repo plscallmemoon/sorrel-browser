@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+# keep personal or private brands out of the repository
+brands/private/
+private-brands/

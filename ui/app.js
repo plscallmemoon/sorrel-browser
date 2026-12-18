@@ -1,0 +1,1081 @@
+const T = (...a) => I18N.t(...a);
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (v != null && v !== false) el.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null) el.append(c.nodeType ? c : document.createTextNode(c));
+  return el;
+};
+const ICON = {
+  x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2.5 2.6 2.5 12.4 0 15M12 4.5c-2.5 2.6-2.5 12.4 0 15"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2.5"/><path d="M16 8V6.5A1.5 1.5 0 0 0 14.5 5h-8A1.5 1.5 0 0 0 5 6.5v8A1.5 1.5 0 0 0 6.5 16H8"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" class="chev"><path d="M10 7l5 5-5 5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H20M17 12v3M20 12v2.5"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg>',
+  open: '<svg viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M17 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 4 18.5v-10A1.5 1.5 0 0 1 5.5 7H10"/></svg>',
+  dice: '<svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><circle cx="9" cy="9" r=".8" fill="currentColor"/><circle cx="15" cy="15" r=".8" fill="currentColor"/><circle cx="12" cy="12" r=".8" fill="currentColor"/></svg>',
+  lock: '<svg viewBox="0 0 32 32"><rect x="7" y="14" width="18" height="13" rx="3.5"/><path class="shackle" d="M11 14v-3.5a5 5 0 0 1 10 0V14"/><path d="M16 19.5v2.5"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M5 19l1-4 9.5-9.5a2 2 0 0 1 3 3L9 18z"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M4 11.5L12 5l8 6.5"/><path d="M6.5 10v8.5h11V10"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z"/></svg>',
+  rocket: '<svg viewBox="0 0 24 24"><path d="M6 15l3 3M12 5c3-1.5 6-1 7 0 1 1 1.5 4 0 7l-5.5 5.5-6-6z"/><circle cx="15" cy="9" r="1.5"/></svg>'
+};
+const ico = (n) => { const t = document.createElement('template'); t.innerHTML = ICON[n]; return t.content.firstChild; };
+
+function relabel() {
+  document.documentElement.lang = I18N.getLang();
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
+  for (const el of document.querySelectorAll('[data-tt]')) el.title = T(el.dataset.tt);
+}
+function applyLanguage() {
+  I18N.setLang(S.settings.lang || 'en');
+  relabel(); setPlaceholder();
+  for (const tb of S.tabs.values()) renderTab(tb);
+  const cur = S.tabs.get(S.active); if (cur) applyActive(cur);
+  for (const p of PANES) { panes[p].innerHTML = ''; delete panes[p].dataset.ready; }
+  if (S.panel) openPanel(S.panel); else moveSeg();
+  requestAnimationFrame(() => { moveSeg(); updateIndicator(true); });
+}
+function paint() { Palette.applyPalette(body, S.settings.accent, body.classList.contains('light') ? 'light' : 'dark', S.settings.tint !== false); }
+function setPlaceholder() { const n = (S.settings.engines || {})[S.settings.search]; addr.placeholder = n ? T('Mit {0} suchen oder Link eingeben', n) : T('Suchen oder Link eingeben'); }
+const S = {
+  tabs: new Map(), order: [], active: null, settings: {}, panel: null, blockedTab: 0, blockedTotal: 0,
+  downloads: [], vault: { exists: false, unlocked: false, items: [] }, cred: null
+};
+const body = document.body;
+const tabsEl = $('#tabs'), indicator = $('#indicator'), addr = $('#addr'), omni = $('#omni');
+
+/* ---------- helpers ---------- */
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const isNewtab = (u) => !u || u.startsWith('app://newtab/') && !u.includes('error.html');
+const fmtBytes = (b) => !b ? '0 B' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' });
+const dayLabel = (t) => {
+  const d = new Date(t), n = new Date(); const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  const diff = Math.round((b - a) / 864e5);
+  return diff === 0 ? T('Heute') : diff === 1 ? T('Gestern') : d.toLocaleDateString(I18N.locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+};
+// no third party favicon service: use the icon the page reported, otherwise the first letter
+const letterIcon = (u) => h('span', { style: 'font-weight:600;color:var(--accent);font-size:13px' }, (hostOf(u || '')[0] || '•').toUpperCase());
+const favImg = (src, fallbackUrl) => {
+  if (!src) return letterIcon(fallbackUrl);
+  const img = h('img', { src, alt: '' });
+  img.onerror = () => img.replaceWith(letterIcon(fallbackUrl));
+  return img;
+};
+
+/* ---------- FLIP for interruptible layout animations ---------- */
+function flip(els, mutate, opts = {}) {
+  const first = new Map(els.map(e => [e, e.getBoundingClientRect()]));
+  mutate();
+  for (const e of els) {
+    if (!e.isConnected) continue;
+    const a = first.get(e), b = e.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (!dx && !dy) continue;
+    e.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }],
+      { duration: opts.duration || 420, easing: opts.easing || 'cubic-bezier(.34,1.4,.64,1)', composite: 'add' });
+  }
+}
+
+/* ---------- particles ---------- */
+function burst(el, n = 14, color) {
+  if (body.classList.contains('reduce')) return;
+  const r = el.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  for (let i = 0; i < n; i++) {
+    const p = h('i'); if (color) { p.style.background = color; p.style.boxShadow = `0 0 8px ${color}`; }
+    const a = (Math.PI * 2 * i) / n + Math.random() * .5, d = 18 + Math.random() * 26, s = .4 + Math.random() * .8;
+    p.style.left = cx - 3 + 'px'; p.style.top = cy - 3 + 'px';
+    $('#particles').append(p);
+    p.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(${s})`, opacity: 0 }
+    ], { duration: 520 + Math.random() * 300, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => p.remove();
+  }
+}
+
+/* ---------- odometer ---------- */
+function setOdo(el, n) {
+  const str = String(n);
+  const ds = [...el.children];
+  while (ds.length < str.length) {
+    const d = h('span', { class: 'd new' }, h('i', {}, ...Array.from({ length: 10 }, (_, k) => h('b', {}, String(k)))));
+    el.prepend(d); ds.unshift(d);
+  }
+  while (ds.length > str.length) ds.shift().remove();
+  [...str].forEach((c, i) => { ds[i].firstChild.style.transform = `translateY(${-Number(c) * 18}px)`; });
+}
+
+/* ---------- magnetic buttons + spotlight ---------- */
+const spot = $('#spot'); let spotRaf = 0, spotX = -600, spotY = -600;
+document.addEventListener('pointermove', (e) => {
+  if (body.classList.contains('reduce')) return;
+  spotX = e.clientY < 92 ? e.clientX : -600; spotY = e.clientY;
+  if (!spotRaf) spotRaf = requestAnimationFrame(() => { spotRaf = 0; spot.style.setProperty('--mx', spotX + 'px'); spot.style.setProperty('--my', spotY + 'px'); });
+}, { passive: true });
+for (const b of $$('.mag')) {
+  b.addEventListener('pointermove', (e) => {
+    if (body.classList.contains('reduce')) return;
+    const r = b.getBoundingClientRect();
+    const dx = (e.clientX - r.left - r.width / 2) * .28, dy = (e.clientY - r.top - r.height / 2) * .28;
+    b.style.translate = `${dx}px ${dy}px`;
+  });
+  b.addEventListener('pointerleave', () => { b.animate([{ translate: b.style.translate || '0 0' }, { translate: '0 0' }], { duration: 500, easing: 'cubic-bezier(.34,1.56,.64,1)' }); b.style.translate = ''; });
+}
+
+/* ---------- elastic overscroll ---------- */
+function elastic(scroller) {
+  let off = 0, t = null;
+  scroller.addEventListener('wheel', (e) => {
+    const inner = scroller.firstElementChild; if (!inner) return;
+    const atTop = scroller.scrollTop <= 0 && e.deltaY < 0;
+    const atBot = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 && e.deltaY > 0;
+    if (!atTop && !atBot) return;
+    off = Math.max(-70, Math.min(70, off - e.deltaY * .18));
+    inner.classList.add('stretch');
+    inner.style.transform = `translateY(${off * (1 - Math.abs(off) / 140)}px)`;
+    clearTimeout(t);
+    t = setTimeout(() => { inner.classList.remove('stretch'); inner.style.transform = ''; off = 0; }, 90);
+  }, { passive: true });
+}
+
+/* ---------- hold to confirm ---------- */
+function holdButton(label, onDone, ms = 1100) {
+  const b = h('button', { class: 'btn danger hold' }, h('i', { class: 'hf' }), h('span', {}, label));
+  let anim = null;
+  const start = (e) => {
+    e.preventDefault();
+    b.classList.add('holding');
+    anim = b.firstChild.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    anim.onfinish = () => { b.classList.remove('holding'); b.classList.add('done'); burst(b, 16, 'var(--danger)'); anim.cancel(); setTimeout(() => b.classList.remove('done'), 400); onDone(); };
+  };
+  const stop = () => {
+    if (!anim || anim.playState === 'finished') return;
+    b.classList.remove('holding');
+    const p = anim.currentTime / ms; anim.cancel();
+    b.firstChild.animate([{ transform: `scaleX(${p})` }, { transform: 'scaleX(0)' }], { duration: 300, easing: 'cubic-bezier(.22,1,.36,1)' });
+  };
+  b.addEventListener('pointerdown', start); b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop);
+  b.title = T('Gedrückt halten');
+  return b;
+}
+
+/* ---------- undo toasts ---------- */
+function toast(msg, undo, ms = 5000) {
+  const ring = `<svg class="cd" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle class="cdf" cx="10" cy="10" r="8" style="animation-duration:${ms}ms"/></svg>`;
+  const t = h('div', { class: 'toast' }, h('span', { class: 'tmsg' }, msg));
+  let done = false;
+  const close = () => { if (done) return; done = true; t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  if (undo) {
+    t.prepend(h('span', { html: ring, style: 'display:grid' }));
+    t.append(h('button', { onclick: () => { close(); undo(); } }, T('Rückgängig')));
+  }
+  $('#toasts').append(t);
+  setTimeout(close, ms);
+}
+
+/* ---------- swipe to delete ---------- */
+function swipeable(row, onDelete) {
+  const rc = row.querySelector('.rc');
+  const bg = h('div', { class: 'swipe-bg' }, ico('trash')); row.prepend(bg);
+  let sx = 0, sy = 0, dx = 0, mode = null, id = null;
+  rc.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; sx = e.clientX; sy = e.clientY; dx = 0; mode = 'wait'; id = e.pointerId; });
+  rc.addEventListener('pointermove', (e) => {
+    if (!mode || e.pointerId !== id) return;
+    const mx = e.clientX - sx, my = e.clientY - sy;
+    if (mode === 'wait') {
+      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) { mode = 'swipe'; rc.setPointerCapture(id); rc.style.transition = 'none'; }
+      else if (Math.abs(my) > 8) { mode = null; return; } else return;
+    }
+    dx = Math.min(0, mx); const eased = dx < -110 ? -110 + (dx + 110) * .3 : dx;
+    rc.style.transform = `translateX(${eased}px)`;
+    bg.style.opacity = Math.min(1, -dx / 70);
+    row.classList.toggle('armed', dx < -90);
+  });
+  const end = () => {
+    if (mode === 'swipe') {
+      rc.style.transition = '';
+      row.dataset.swiped = '1'; setTimeout(() => delete row.dataset.swiped, 50);
+      if (dx < -90) {
+        rc.style.transform = 'translateX(-110%)';
+        setTimeout(() => onDelete(), 160);
+      } else { rc.style.transform = ''; bg.style.opacity = 0; row.classList.remove('armed'); }
+    }
+    mode = null;
+  };
+  rc.addEventListener('pointerup', end); rc.addEventListener('pointercancel', end);
+}
+function collapse(row) {
+  return new Promise(res => {
+    const hgt = row.offsetHeight;
+    row.animate([{ height: hgt + 'px', opacity: 1 }, { height: '0px', opacity: 0, marginBottom: '0px' }], { duration: 300, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' }).onfinish = () => { row.remove(); res(); };
+  });
+}
+
+/* =====================================================================
+   TABS
+   ===================================================================== */
+function tabEl(id) { return tabsEl.querySelector(`.tab[data-id="${id}"]`); }
+
+function updateIndicator(instant) {
+  const el = tabEl(S.active);
+  if (!el || el.classList.contains('closing')) { indicator.style.opacity = 0; return; }
+  indicator.style.opacity = 1;
+  if (instant) indicator.classList.add('instant');
+  const x = el.offsetLeft + (parseFloat(el.style.translate) || 0) + 2;
+  const tr = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+  indicator.style.transform = `translateX(${x + (el.classList.contains('dragging') ? tr.m41 : 0)}px)`;
+  indicator.style.width = (el.offsetWidth - 4) + 'px';
+  if (instant) requestAnimationFrame(() => indicator.classList.remove('instant'));
+}
+let indRaf = 0;
+function followIndicator(ms = 450) {
+  const end = performance.now() + ms; cancelAnimationFrame(indRaf);
+  const loop = () => { updateIndicator(true); if (performance.now() < end) indRaf = requestAnimationFrame(loop); };
+  loop();
+}
+let TW = 210;
+function tabWidths() {
+  const n = [...tabsEl.children].filter(c => !c.classList.contains('closing')).length || 1;
+  const avail = $('#tabstrip').clientWidth - 42;
+  TW = Math.max(46, Math.min(210, Math.floor(avail / n)));
+  tabsEl.style.setProperty('--tw', TW + 'px');
+  for (const el of tabsEl.children) el.classList.toggle('narrow', TW < 92);
+  followIndicator(400);
+}
+let rzRaf = 0;
+window.addEventListener('resize', () => { if (!rzRaf) rzRaf = requestAnimationFrame(() => { rzRaf = 0; tabWidths(); }); });
+function fitStrip() { tabWidths(); }
+
+function makeTab(t) {
+  const el = h('div', { class: 'tab', 'data-id': t.id, title: t.title || '' },
+    h('div', { class: 'ti' },
+      h('span', { class: 'fav' }, h('span', { class: 'dot' }), h('span', { class: 'spin' })),
+      h('span', { class: 'tt' }, T('Neuer Tab')),
+      h('button', { class: 'tx', title: T('Tab schließen (Strg+W)'), onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); window.api.tab('close', t.id); } }, ico('x'))
+    ));
+  el.addEventListener('pointerdown', (e) => { if (e.button === 0) tabDrag(e, el); });
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) window.api.tab('close', t.id); });
+  el.addEventListener('dblclick', () => window.api.tab('duplicate', t.id));
+  return el;
+}
+
+function renderTab(t) {
+  const el = tabEl(t.id); if (!el) return;
+  const title = isNewtab(t.url) ? T('Neuer Tab') : (t.title || t.url);
+  el.querySelector('.tt').textContent = title; el.title = title;
+  el.classList.toggle('loading', !!t.loading);
+  el.classList.toggle('sleeping', !!t.sleeping);
+  const fav = el.querySelector('.fav');
+  const cur = fav.querySelector('img, svg:not(.x)');
+  if (isNewtab(t.url)) { if (!fav.querySelector('.own')) { cur && cur.remove(); fav.prepend(h('img', { src: 'logo.png', class: 'own' })); } }
+  else if (t.favicon) { if (!cur || cur.getAttribute('src') !== t.favicon) { cur && cur.remove(); fav.prepend(favImg(t.favicon)); } }
+  else if (cur && cur.classList.contains('own')) cur.remove();
+  fav.querySelector('.dot').style.display = fav.querySelector('img,svg') ? 'none' : '';
+}
+
+function addTab(t) {
+  if (S.tabs.has(t.id)) return;
+  S.tabs.set(t.id, Object.assign({ title: '', url: t.url || '' }, t));
+  const el = makeTab(t);
+  const idx = t.index ?? S.order.length;
+  const ref = tabsEl.children[idx];
+  ref ? tabsEl.insertBefore(el, ref) : tabsEl.append(el);
+  S.order.splice(idx, 0, t.id);
+  renderTab(S.tabs.get(t.id));
+  tabWidths();
+  el.animate([{ width: '0px', opacity: 0 }, { width: TW + 'px', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.22,1,.36,1)' });
+  el.querySelector('.ti').animate([{ transform: 'scale(.6)' }, { transform: 'scale(1)' }], { duration: 450, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+  followIndicator(420);
+}
+
+function removeTab(id) {
+  const el = tabEl(id); S.tabs.delete(id); S.order = S.order.filter(x => x !== id);
+  if (!el) return;
+  el.classList.add('closing'); el.style.pointerEvents = 'none';
+  el.animate([{ width: el.offsetWidth + 'px', opacity: 1 }, { width: '0px', opacity: 0, padding: 0 }], { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' }).onfinish = () => { el.remove(); updateIndicator(); };
+  tabWidths();
+  followIndicator(300);
+}
+
+function setActive(id) {
+  S.active = id;
+  for (const el of tabsEl.children) el.classList.toggle('active', +el.dataset.id === id);
+  updateIndicator();
+  const t = S.tabs.get(id); if (t) { prog = 0; applyActive(t, { progress: t.loading ? .3 : 1 }); }
+  const el = tabEl(id); el && el.scrollIntoView({ inline: 'nearest', behavior: 'smooth' });
+}
+
+/* drag and drop reorder */
+function tabDrag(e, el) {
+  const id = +el.dataset.id;
+  if (S.active !== id) window.api.tab('activate', id);
+  const sx = e.clientX, grab = e.clientX - el.getBoundingClientRect().left;
+  let dragging = false;
+  const move = (ev) => {
+    if (!dragging) {
+      if (Math.abs(ev.clientX - sx) < 6) return;
+      dragging = true; el.classList.add('dragging'); el.setPointerCapture(e.pointerId);
+    }
+    const strip = tabsEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(strip.width - el.offsetWidth, ev.clientX - strip.left - grab));
+    const sibs = [...tabsEl.children].filter(c => c !== el && !c.classList.contains('closing'));
+    let target = sibs.findIndex(s => x + el.offsetWidth / 2 < s.offsetLeft + s.offsetWidth / 2);
+    const ref = target < 0 ? null : sibs[target];
+    if (el.nextElementSibling !== ref || (ref === null && tabsEl.lastElementChild !== el)) {
+      flip(sibs, () => tabsEl.insertBefore(el, ref), { duration: 300 });
+    }
+    el.style.transform = `translateX(${x - el.offsetLeft}px)`;
+    updateIndicator(true);
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+    if (!dragging) return;
+    el.classList.remove('dragging');
+    const cur = el.style.transform; el.style.transform = '';
+    el.animate([{ transform: cur }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    followIndicator(450);
+    S.order = [...tabsEl.children].filter(c => !c.classList.contains('closing')).map(c => +c.dataset.id);
+    window.api.tab('order', null, S.order);
+  };
+  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+
+/* =====================================================================
+   TOOLBAR + ADDRESS BAR
+   ===================================================================== */
+let progTimer = null, prog = 0;
+function setProgress(p, loading) {
+  const bar = $('#progress i');
+  clearInterval(progTimer);
+  if (p == null) return;
+  if (p >= 1 || !loading) {
+    bar.style.transform = 'scaleX(1)'; bar.style.opacity = 0;
+    setTimeout(() => { if (!body.classList.contains('loading')) { bar.style.transition = 'none'; bar.style.transform = 'scaleX(0)'; requestAnimationFrame(() => bar.style.transition = ''); } }, 600);
+    prog = 0; return;
+  }
+  prog = Math.max(prog, p);
+  bar.style.opacity = 1; bar.style.transform = `scaleX(${prog})`;
+  progTimer = setInterval(() => { prog += (0.94 - prog) * .04; bar.style.transform = `scaleX(${prog})`; }, 220);
+}
+
+function applyActive(t, extra = {}) {
+  body.classList.toggle('loading', !!t.loading);
+  $('#back').disabled = !t.canBack; $('#forward').disabled = !t.canForward;
+  if (!(document.hasFocus() && document.activeElement === addr)) setAddr(t.url);
+  const sec = $('#secure');
+  sec.className = isNewtab(t.url) || t.url.startsWith('app:') ? 's-search' : t.url.startsWith('https:') ? 's-lock' : 's-warn';
+  sec.title = sec.className === 's-lock' ? T('Sichere Verbindung') : sec.className === 's-warn' ? T('Nicht sicher') : '';
+  $('#star').classList.toggle('on', !!t.bookmarked);
+  $('#star').style.display = t.url.startsWith('app:') ? 'none' : '';
+  const k = $('#keyBtn'); const show = t.vaultMatches > 0 || t.vaultMatches === -1 && hasPwField(t);
+  k.classList.toggle('show', t.vaultMatches > 0);
+  k.querySelector('.kcount').textContent = t.vaultMatches > 1 ? t.vaultMatches : '';
+  S.blockedTab = t.blocked || 0; setOdo($('#odo'), S.blockedTab);
+  $('#shield').title = T('Adblocker: {0} auf dieser Seite, {1} insgesamt', S.blockedTab, S.blockedTotal.toLocaleString(I18N.locale()));
+  if ('progress' in extra) setProgress(extra.progress, t.loading);
+}
+const hasPwField = () => false;
+
+function setAddr(u) { addr.value = isNewtab(u) ? '' : (u.startsWith('app://newtab/error.html') ? decodeURIComponent((u.split('u=')[1] || '').split('&')[0]) : u); }
+
+addr.addEventListener('focus', () => { omni.classList.add('focus'); setTimeout(() => addr.select(), 0); });
+addr.addEventListener('blur', () => { omni.classList.remove('focus'); const t = S.tabs.get(S.active); if (t) setAddr(t.url); });
+let lastTyped = '';
+addr.addEventListener('input', async (e) => {
+  if (e.inputType && e.inputType.startsWith('delete')) { lastTyped = addr.value; return; }
+  const typed = addr.value; lastTyped = typed;
+  if (!typed || /\s/.test(typed)) return;
+  const s = await window.api.suggest(typed);
+  if (!s || addr.value !== typed) return;
+  const bare = typed.replace(/^https?:\/\/(www\.)?/i, '').replace(/^www\./i, '');
+  if (!s.toLowerCase().startsWith(bare.toLowerCase())) return;
+  addr.value = typed + s.slice(bare.length);
+  addr.setSelectionRange(typed.length, addr.value.length);
+});
+addr.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const v = addr.value.trim(); if (!v) return;
+    omni.classList.remove('pulse'); void omni.offsetWidth; omni.classList.add('pulse');
+    window.api.tab('go', S.active, v); addr.blur();
+  } else if (e.key === 'Escape') {
+    const t = S.tabs.get(S.active); if (t) setAddr(t.url); addr.blur(); window.api.tab('focus', S.active);
+  } else if (e.key === 'Delete' && addr.selectionStart !== addr.selectionEnd && addr.selectionEnd === addr.value.length) {
+    e.preventDefault(); addr.value = addr.value.slice(0, addr.selectionStart);
+  }
+});
+
+$('#back').onclick = () => window.api.tab('back', S.active);
+$('#forward').onclick = () => window.api.tab('forward', S.active);
+$('#reload').onclick = () => window.api.tab(body.classList.contains('loading') ? 'stop' : 'reload', S.active);
+$('#home').onclick = () => window.api.tab('home', S.active);
+$('#newTab').onclick = () => window.api.tab('new');
+$('#star').onclick = async () => {
+  const r = await window.api.bm('toggle'); if (!r) return;
+  $('#star').classList.toggle('on', r.bookmarked);
+  if (r.bookmarked) burst($('#star'), 16);
+  if (S.panel === 'bookmarks') renderBookmarks(r.list);
+};
+$('#keyBtn').onclick = () => openPanel('vault');
+$('#shield').onclick = async () => {
+  const on = body.classList.contains('adoff');
+  const s = await window.api.settings('adblock', on); S.settings = s;
+  body.classList.toggle('adoff', !s.adblock);
+  if (s.adblock) burst($('#shield'), 10);
+  if (S.panel === 'settings') renderSettings();
+};
+$('#themeBtn').onclick = (e) => switchTheme(e);
+for (const b of $$('.wb')) b.onclick = () => window.api.win(b.dataset.w);
+for (const b of $$('.pbtn')) b.onclick = () => S.panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel);
+
+function switchTheme(e) {
+  const next = body.classList.contains('dark') ? 'light' : 'dark';
+  const r = $('#themeBtn').getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const apply = () => {
+    body.classList.remove('dark', 'light'); body.classList.add(next);
+    S.settings.theme = next; paint();
+    if (themeSegs && themeSegs.isConnected) { const bs = $$('button', themeSegs); bs.forEach(b => b.classList.toggle('on', b.dataset.v === next)); const on = $('button.on', themeSegs), si = $('.si', themeSegs); si.style.width = on.offsetWidth + 'px'; si.style.transform = `translateX(${on.offsetLeft - 3}px)`; }
+  };
+  window.api.settings('theme', next);
+  if (!document.startViewTransition) return apply();
+  const vt = document.startViewTransition(apply);
+  vt.ready.then(() => {
+    document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
+      { duration: 650, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' });
+  });
+}
+
+/* shortcuts in the UI */
+function shortcut(act) {
+  const order = S.order;
+  switch (act) {
+    case 'newtab': window.api.tab('new'); break;
+    case 'closetab': window.api.tab('close', S.active); break;
+    case 'address': addr.focus(); break;
+    case 'reload': window.api.tab('reload', S.active); break;
+    case 'bookmark': $('#star').click(); break;
+    case 'history': openPanel('history'); break;
+    case 'downloads': openPanel('downloads'); break;
+    case 'back': window.api.tab('back', S.active); break;
+    case 'forward': window.api.tab('forward', S.active); break;
+    case 'fullscreen': window.api.win('full'); break;
+    case 'nexttab': case 'prevtab': {
+      const i = order.indexOf(S.active); if (i < 0) break;
+      const n = order[(i + (act === 'nexttab' ? 1 : -1) + order.length) % order.length];
+      window.api.tab('activate', n); break;
+    }
+  }
+}
+document.addEventListener('keydown', (e) => {
+  const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  let a = null;
+  if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
+  else if ((c && k === 'r') || k === 'f5') a = 'reload'; else if (c && k === 'd') a = 'bookmark'; else if (c && k === 'h') a = 'history';
+  else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
+  else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
+  else if (k === 'escape' && S.panel && document.activeElement !== addr) { closePanel(); return; }
+  if (a) { e.preventDefault(); shortcut(a); }
+});
+
+/* =====================================================================
+   SIDE PANEL
+   ===================================================================== */
+const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'settings'];
+const panes = {};
+for (const p of PANES) { panes[p] = h('div', { class: 'pane hidden', 'data-p': p }); $('#panes').append(panes[p]); }
+for (const b of $$('#seg button')) b.onclick = () => openPanel(b.dataset.p);
+$('#panelClose').onclick = () => closePanel();
+
+function moveSeg() {
+  const b = $(`#seg button[data-p="${S.panel}"]`); const ind = $('#seg .seg-ind'); if (!b) return;
+  ind.style.transform = `translateX(${b.offsetLeft}px)`; ind.style.width = b.offsetWidth + 'px';
+  for (const x of $$('#seg button')) x.classList.toggle('on', x === b);
+  for (const x of $$('.pbtn')) x.classList.toggle('on', x.dataset.panel === S.panel);
+}
+
+function openPanel(name) {
+  const prev = S.panel; S.panel = name;
+  const wasOpen = body.classList.contains('panel-open');
+  body.classList.add('panel-open'); syncLayout();
+  const from = PANES.indexOf(prev), to = PANES.indexOf(name), dir = to > from ? 1 : -1;
+  for (const p of PANES) {
+    const el = panes[p];
+    if (p === name) {
+      el.classList.remove('hidden');
+      if (wasOpen && prev && prev !== name) el.animate([{ transform: `translateX(${dir * 60}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.22,1,.36,1)' });
+    } else if (p === prev && wasOpen && prev !== name) {
+      el.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 60}px)`, opacity: 0 }], { duration: 300, easing: 'cubic-bezier(.22,1,.36,1)' });
+      el.classList.add('hidden');
+    } else el.classList.add('hidden');
+  }
+  moveSeg();
+  clearSelection();
+  if (name === 'bookmarks') loadBookmarks();
+  if (name === 'history') loadHistory();
+  if (name === 'downloads') { renderDownloads(); $('#dlBtn').classList.remove('done'); }
+  if (name === 'vault') renderVault();
+  if (name === 'settings') renderSettings();
+}
+function closePanel() {
+  S.panel = null; body.classList.remove('panel-open'); syncLayout(); moveSeg(); clearSelection();
+  window.api.tab('focus', S.active);
+}
+function syncLayout() {
+  window.api.layout({ panel: body.classList.contains('panel-open') ? 360 : 0, infobar: body.classList.contains('info') ? 56 : 0 });
+}
+
+function skeleton(n = 7) {
+  return h('div', { class: 'skel-wrap' }, Array.from({ length: n }, (_, i) =>
+    h('div', { class: 'skel' }, h('i', { style: 'width:30px;height:30px;border-radius:9px' }),
+      h('div', { style: 'flex:1;display:flex;flex-direction:column;gap:6px' },
+        h('i', { style: `height:10px;width:${55 + (i * 17) % 35}%` }), h('i', { style: `height:8px;width:${30 + (i * 23) % 30}%` })))));
+}
+async function withSkeleton(scroller, loader) {
+  const inner = scroller.firstElementChild; inner.innerHTML = ''; const sk = skeleton(); inner.append(sk);
+  const [data] = await Promise.all([loader(), new Promise(r => setTimeout(r, 260))]);
+  sk.classList.add('gone'); await new Promise(r => setTimeout(r, 180));
+  return data;
+}
+function emptyState(title, text) {
+  return h('div', { class: 'empty' }, h('img', { src: 'logo.png' }), h('b', {}, title), h('span', {}, text));
+}
+function stagger(rows) { rows.forEach((r, i) => { r.classList.add('enter'); r.style.animationDelay = Math.min(i, 14) * 22 + 'ms'; }); }
+
+/* ---------- bookmarks ---------- */
+let bmSort = 'new', bmList = [], bmQuery = '';
+function bookmarksShell() {
+  const p = panes.bookmarks; if (p.dataset.ready) return p; p.dataset.ready = 1;
+  const q = h('input', { class: 'field', placeholder: T('Lesezeichen durchsuchen') });
+  q.oninput = () => { bmQuery = q.value.toLowerCase(); renderBookmarks(bmList, true); };
+  p.append(
+    h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q)),
+    h('div', { class: 'chips' },
+      ...[['new', T('Neueste')], ['az', T('A bis Z')], ['host', T('Nach Seite')]].map(([k, l]) =>
+        h('button', { class: 'chip' + (k === bmSort ? ' on' : ''), 'data-k': k, onclick: (e) => { bmSort = k; $$('.chip', p).forEach(c => c.classList.toggle('on', c.dataset.k === k)); renderBookmarks(bmList, true); } }, l))),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' })));
+  elastic($('.scroll', p));
+  return p;
+}
+async function loadBookmarks() {
+  const p = bookmarksShell();
+  bmList = await withSkeleton($('.scroll', p), () => window.api.bm('list'));
+  renderBookmarks(bmList, false, true);
+}
+function sortedBm(list) {
+  let l = list.filter(b => !bmQuery || b.title.toLowerCase().includes(bmQuery) || b.url.toLowerCase().includes(bmQuery));
+  if (bmSort === 'az') l = [...l].sort((a, b) => a.title.localeCompare(b.title, 'de'));
+  else if (bmSort === 'host') l = [...l].sort((a, b) => hostOf(a.url).localeCompare(hostOf(b.url)));
+  else l = [...l].sort((a, b) => b.time - a.time);
+  return l;
+}
+function bmRow(b) {
+  const row = h('div', { class: 'row', 'data-id': b.id },
+    h('div', { class: 'rc', onclick: (e) => { if (row.dataset.swiped) return; e.ctrlKey ? window.api.tab('new', null, b.url) : window.api.tab('go', S.active, b.url); }, onauxclick: (e) => e.button === 1 && window.api.tab('new', null, b.url) },
+      h('div', { class: 'ricon' }, favImg(b.favicon, b.url)),
+      h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, b.title || hostOf(b.url)), h('div', { class: 'rsub' }, b.url.replace(/^https?:\/\/(www\.)?/, ''))),
+      h('div', { class: 'ract' }, h('button', { class: 'mini press', title: T('Entfernen'), onclick: (e) => { e.stopPropagation(); deleteBookmark(b, row); } }, ico('trash')))));
+  swipeable(row, () => deleteBookmark(b, row));
+  return row;
+}
+async function deleteBookmark(b, row) {
+  await collapse(row);
+  bmList = await window.api.bm('remove', [b.id]);
+  if (!bmList.length || !sortedBm(bmList).length) renderBookmarks(bmList, true);
+  toast(T('Lesezeichen entfernt'), async () => { bmList = await window.api.bm('restore', [b]); renderBookmarks(bmList, true); });
+}
+function renderBookmarks(list, animateSort, enter) {
+  if (!list) return; bmList = list;
+  const p = bookmarksShell(); const inner = $('.scroll .inner', p);
+  const l = sortedBm(list);
+  if (!l.length) { inner.innerHTML = ''; inner.append(emptyState(bmQuery ? T('Nix gefunden') : T('Noch keine Lesezeichen'), bmQuery ? T('Probier einen anderen Suchbegriff') : T('Drück auf den Stern in der Adressleiste oder Strg+D'))); return; }
+  const existing = new Map($$('.row', inner).map(r => [r.dataset.id, r]));
+  if (animateSort && existing.size && !inner.querySelector('.empty')) {
+    const rows = l.map(b => existing.get(b.id) || bmRow(b));
+    const old = [...existing.values()];
+    flip(old.filter(r => rows.includes(r)), () => { inner.innerHTML = ''; inner.append(...rows); });
+    rows.filter(r => !old.includes(r)).forEach(r => r.classList.add('enter'));
+  } else {
+    inner.innerHTML = ''; const rows = l.map(bmRow); inner.append(...rows); if (enter !== false) stagger(rows);
+  }
+}
+
+/* ---------- history ---------- */
+let histQuery = '', histItems = [];
+const selected = new Set();
+function historyShell() {
+  const p = panes.history; if (p.dataset.ready) return p; p.dataset.ready = 1;
+  const q = h('input', { class: 'field', placeholder: T('Verlauf durchsuchen') });
+  let t; q.oninput = () => { clearTimeout(t); t = setTimeout(async () => { histQuery = q.value; histItems = await window.api.hist('list', histQuery); renderHistory(); }, 150); };
+  p.append(
+    h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q)),
+    h('div', { class: 'chips', style: 'justify-content:space-between;align-items:center' },
+      h('span', { style: 'color:var(--muted);font-size:11.5px' }, T('Tipp: Icon antippen zum Auswählen, nach links wischen zum Löschen')),
+    ),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' })),
+    h('div', { style: 'padding:8px 12px 12px;display:flex' }, holdButton(T('Gesamten Verlauf löschen (halten)'), clearHistory)));
+  $('.chips', p).append();
+  elastic($('.scroll', p));
+  return p;
+}
+async function loadHistory() {
+  const p = historyShell();
+  histItems = await withSkeleton($('.scroll', p), () => window.api.hist('list', histQuery));
+  renderHistory(true);
+}
+function histRow(it) {
+  const row = h('div', { class: 'row', 'data-id': it.id },
+    h('div', { class: 'rc', onclick: (e) => {
+      if (row.dataset.swiped) return;
+      if (selected.size || e.shiftKey) return toggleSel(it.id, row);
+      e.ctrlKey ? window.api.tab('new', null, it.url) : window.api.tab('go', S.active, it.url);
+    }, onauxclick: (e) => e.button === 1 && window.api.tab('new', null, it.url) },
+      h('div', { class: 'ricon', title: T('Auswählen'), onclick: (e) => { e.stopPropagation(); toggleSel(it.id, row); } }, favImg(it.favicon, it.url), h('span', { class: 'chk' }, ico('check'))),
+      h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, it.title || hostOf(it.url)), h('div', { class: 'rsub' }, hostOf(it.url))),
+      h('span', { class: 'rtime' }, fmtTime(it.time))));
+  if (selected.has(it.id)) row.classList.add('sel');
+  swipeable(row, async () => { await collapse(row); const removed = await window.api.hist('remove', [it.id]); histItems = histItems.filter(x => x.id !== it.id); cleanDayLabels(); undoHistory(removed, T('Eintrag gelöscht')); });
+  return row;
+}
+function renderHistory(enter) {
+  const inner = $('.scroll .inner', historyShell()); inner.innerHTML = '';
+  if (!histItems.length) { inner.append(emptyState(histQuery ? T('Nix gefunden') : T('Verlauf ist leer'), histQuery ? T('Kein Treffer für deine Suche') : T('Hier landet alles, was du besuchst'))); return; }
+  let day = null; const rows = [];
+  for (const it of histItems) {
+    const d = dayLabel(it.time);
+    if (d !== day) { day = d; const l = h('div', { class: 'daylabel' }, d); inner.append(l); }
+    const r = histRow(it); inner.append(r); rows.push(r);
+  }
+  if (enter) stagger(rows);
+}
+function cleanDayLabels() {
+  const inner = $('.scroll .inner', panes.history);
+  for (const l of $$('.daylabel', inner)) { const n = l.nextElementSibling; if (!n || n.classList.contains('daylabel')) l.remove(); }
+  if (!$('.row', inner)) renderHistory();
+}
+function undoHistory(removed, msg) {
+  toast(msg, async () => { await window.api.hist('restore', removed); histItems = await window.api.hist('list', histQuery); renderHistory(true); });
+}
+async function clearHistory() {
+  const all = await window.api.hist('list', '');
+  const inner = $('.scroll .inner', panes.history);
+  $$('.row', inner).forEach((r, i) => r.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 260, delay: Math.min(i, 15) * 18, fill: 'forwards', easing: 'cubic-bezier(.22,1,.36,1)' }));
+  await new Promise(r => setTimeout(r, 420));
+  await window.api.hist('clear');
+  histItems = []; renderHistory();
+  toast(T('Verlauf gelöscht'), async () => { await window.api.hist('restore', all); histItems = await window.api.hist('list', histQuery); renderHistory(true); }, 6000);
+}
+function toggleSel(id, row) {
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  row.classList.toggle('sel', selected.has(id));
+  const n = $('#fnum'); n.textContent = selected.size; n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
+  $('#floatbar').classList.toggle('show', selected.size > 0);
+}
+function clearSelection() {
+  selected.clear(); $$('.row.sel').forEach(r => r.classList.remove('sel')); $('#floatbar').classList.remove('show');
+}
+$('#floatbar .fb-x').onclick = clearSelection;
+$('#floatbar .fb-del').onclick = async () => {
+  const ids = [...selected]; const inner = $('.scroll .inner', panes.history);
+  const rows = ids.map(id => $(`.row[data-id="${id}"]`, inner)).filter(Boolean);
+  if (!rows.length) return;
+  // multi selection stacking: cards fly onto the first one, stack, then vanish
+  const anchor = rows[0].getBoundingClientRect();
+  await Promise.all(rows.map((r, i) => {
+    const b = r.getBoundingClientRect(); r.style.zIndex = 10 - Math.min(i, 9); r.style.position = 'relative';
+    return r.animate([{ transform: 'none' }, { transform: `translate(${i * 3}px, ${anchor.top - b.top + i * 4}px) rotate(${(i % 2 ? 1 : -1) * Math.min(i, 4) * 1.5}deg) scale(${1 - Math.min(i, 5) * .03})` }],
+      { duration: 420, easing: 'cubic-bezier(.34,1.3,.64,1)', fill: 'forwards' }).finished;
+  }));
+  rows[0].parentElement && rows.forEach(r => r.animate([{ opacity: 1 }, { opacity: 0, filter: 'blur(4px)' }], { duration: 220, fill: 'forwards' }));
+  burst($('#floatbar .fb-del'), 14, 'var(--danger)');
+  await new Promise(r => setTimeout(r, 200));
+  await Promise.all(rows.map(collapse));
+  const removed = await window.api.hist('remove', ids);
+  histItems = histItems.filter(x => !selected.has(x.id));
+  clearSelection(); cleanDayLabels();
+  undoHistory(removed, T('{0} Einträge gelöscht', removed.length));
+};
+
+/* ---------- downloads ---------- */
+function dlState(d) {
+  if (d.state === 'completed') return T('Fertig · {0}', fmtBytes(d.total || d.received));
+  if (d.state === 'cancelled') return T('Abgebrochen');
+  if (d.state === 'interrupted') return T('Fehlgeschlagen');
+  return (d.paused ? T('Pausiert · ') : '') + (d.total ? T('{0} von {1}', fmtBytes(d.received), fmtBytes(d.total)) : fmtBytes(d.received));
+}
+function dlRow(d) {
+  const ext = (d.name.split('.').pop() || '').slice(0, 4);
+  const pct = d.total ? d.received / d.total : (d.state === 'completed' ? 1 : .05);
+  const live = d.state === 'progressing';
+  const row = h('div', { class: 'row dl' + (d.paused ? ' paused' : '') + (d.state === 'interrupted' || d.state === 'cancelled' ? ' failed' : ''), 'data-id': d.id },
+    h('div', { class: 'rc', onclick: () => d.state === 'completed' && window.api.dl('open', d.id) },
+      h('div', { class: 'ricon' }, h('span', { class: 'ext' }, ext || 'file')),
+      h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, d.name), h('div', { class: 'rsub' }, dlState(d)),
+        live ? h('div', { class: 'bar' }, h('i', { style: `transform:scaleX(${pct})` })) : null),
+      h('div', { class: 'ract', style: live ? 'opacity:1' : '' },
+        live ? h('button', { class: 'mini press', title: d.paused ? T('Fortsetzen') : T('Pausieren'), onclick: (e) => { e.stopPropagation(); window.api.dl('pause', d.id); } }, ico(d.paused ? 'play' : 'pause')) : null,
+        live ? h('button', { class: 'mini press', title: T('Abbrechen'), onclick: (e) => { e.stopPropagation(); window.api.dl('cancel', d.id); } }, ico('x')) : null,
+        d.state === 'completed' ? h('button', { class: 'mini press', title: T('Im Ordner zeigen'), onclick: (e) => { e.stopPropagation(); window.api.dl('show', d.id); } }, ico('folder')) : null)));
+  if (!live) swipeable(row, async () => { await collapse(row); S.downloads = await window.api.dl('remove', d.id); if (!S.downloads.length) renderDownloads(); });
+  return row;
+}
+function downloadsShell() {
+  const p = panes.downloads; if (p.dataset.ready) return p; p.dataset.ready = 1;
+  p.append(
+    h('div', { class: 'pane-head' }, h('h3', {}, T('Downloads')),
+      h('button', { class: 'btn ghost', onclick: () => window.api.dl('folder') }, ico('folder'), T('Ordner')),
+      h('button', { class: 'btn ghost', onclick: async () => { const keep = S.downloads; S.downloads = await window.api.dl('clear'); renderDownloads(); } }, T('Leeren'))),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' })));
+  elastic($('.scroll', p));
+  return p;
+}
+function renderDownloads() {
+  const inner = $('.scroll .inner', downloadsShell());
+  inner.innerHTML = '';
+  if (!S.downloads.length) { inner.append(emptyState(T('Keine Downloads'), T('Alles was du runterlädst taucht hier auf'))); return; }
+  const rows = S.downloads.map(dlRow); inner.append(...rows);
+}
+function updateDownload(d) {
+  const i = S.downloads.findIndex(x => x.id === d.id);
+  if (i >= 0) S.downloads[i] = d; else S.downloads.unshift(d);
+  const live = S.downloads.filter(x => x.state === 'progressing');
+  const btn = $('#dlBtn');
+  btn.classList.toggle('active', live.length > 0);
+  const tot = live.reduce((a, x) => a + (x.total || 0), 0), rec = live.reduce((a, x) => a + x.received, 0);
+  $('.ring-fg', btn).style.strokeDashoffset = 100.5 * (1 - (tot ? rec / tot : .1));
+  if (d.state === 'completed' && S.panel !== 'downloads' && !d._seen) { btn.classList.add('done'); burst(btn, 12); }
+  if (S.panel === 'downloads') {
+    const inner = $('.scroll .inner', panes.downloads); const old = $(`.row[data-id="${d.id}"]`, inner);
+    const row = dlRow(d);
+    if (old) {
+      if (old.querySelector('.bar') && row.querySelector('.bar')) { old.querySelector('.bar i').style.transform = row.querySelector('.bar i').style.transform; old.querySelector('.rsub').textContent = dlState(d); old.classList.toggle('paused', !!d.paused); const pb = old.querySelector('.ract .mini'); if (pb) pb.replaceChildren(ico(d.paused ? 'play' : 'pause')); }
+      else old.replaceWith(row);
+    } else { const e = inner.querySelector('.empty'); e && e.remove(); inner.prepend(row); row.classList.add('enter'); }
+  }
+}
+
+/* ---------- vault ---------- */
+function strength(pw) {
+  let s = 0; if (!pw) return 0;
+  if (pw.length >= 8) s++; if (pw.length >= 12) s++; if (pw.length >= 16) s++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++;
+  return Math.min(4, Math.floor(s * 4 / 6 + (pw.length > 20 ? 1 : 0)));
+}
+const SLABEL = () => [T('Sehr schwach'), T('Schwach'), T('Okay'), T('Stark'), T('Bombenfest')];
+const SCOL = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--ok)', 'var(--accent)'];
+function meterFor(input) {
+  const m = h('div', { class: 'meter' }, h('i')); const lab = h('div', { class: 'mlabel' });
+  input.addEventListener('input', () => { const s = strength(input.value); m.firstChild.style.width = input.value ? (s + 1) * 20 + '%' : 0; m.firstChild.style.background = SCOL[s]; lab.textContent = input.value ? SLABEL()[s] : ''; });
+  return [m, lab];
+}
+function genPassword(len = 20) {
+  const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#$%&*+-?@_';
+  const a = new Uint32Array(len); crypto.getRandomValues(a);
+  return [...a].map(x => cs[x % cs.length]).join('');
+}
+async function renderVault() {
+  const p = panes.vault; p.innerHTML = '';
+  const st = await window.api.vault('status'); S.vault.exists = st.exists; S.vault.unlocked = st.unlocked;
+  if (!st.exists) return vaultCreate(p);
+  if (!st.unlocked) return vaultUnlock(p);
+  vaultOpen(p);
+}
+function vaultCreate(p) {
+  const pw = h('input', { class: 'field', type: 'password', placeholder: T('Master Passwort (min. 8 Zeichen)') });
+  const pw2 = h('input', { class: 'field', type: 'password', placeholder: T('Nochmal eingeben') });
+  const [m, lab] = meterFor(pw);
+  const go = h('button', { class: 'btn primary', onclick: async () => {
+    if (pw.value.length < 8) return bad(pw);
+    if (pw.value !== pw2.value) return bad(pw2);
+    go.textContent = T('Verschlüssele…');
+    const r = await window.api.vault('create', pw.value);
+    if (!r.ok) { go.textContent = T('Tresor erstellen'); return bad(pw); }
+    burst(go, 18); afterUnlockFlow();
+  } }, T('Tresor erstellen'));
+  pw2.addEventListener('keydown', e => e.key === 'Enter' && go.click());
+  p.append(h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' },
+    h('div', { class: 'vhero' }, h('div', { class: 'lockico', html: ICON.lock }), h('b', {}, T('Passwort Tresor einrichten')),
+      h('p', {}, T('Deine Passwörter werden mit AES-256-GCM verschlüsselt. Der Schlüssel kommt nur aus deinem Master Passwort und liegt nie auf der Platte. Vergisst du es, kann niemand den Tresor öffnen, auch du nicht.'))),
+    pw, m, lab, pw2, go))));
+  setTimeout(() => pw.focus(), 60);
+}
+function vaultUnlock(p, after) {
+  const pw = h('input', { class: 'field', type: 'password', placeholder: T('Master Passwort') });
+  const hero = h('div', { class: 'vhero' }, h('div', { class: 'lockico', html: ICON.lock }), h('b', {}, T('Tresor gesperrt')), h('p', {}, T('Entsperr ihn, um Passwörter zu sehen oder einzufügen. Sperrt sich nach 15 Minuten von selbst.')));
+  const go = h('button', { class: 'btn primary', onclick: async () => {
+    if (!pw.value) return bad(pw);
+    go.textContent = T('Entsperre…');
+    const r = await window.api.vault('unlock', pw.value);
+    if (!r.ok) { go.textContent = T('Entsperren'); pw.select(); return bad(pw); }
+    hero.classList.add('opening'); await new Promise(r => setTimeout(r, 380));
+    afterUnlockFlow(after);
+  } }, T('Entsperren'));
+  pw.addEventListener('keydown', e => e.key === 'Enter' && go.click());
+  p.append(h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' }, hero, pw, go))));
+  setTimeout(() => pw.focus(), 60);
+}
+let pendingAfterUnlock = null;
+async function afterUnlockFlow(after) {
+  S.vault.unlocked = true;
+  const fn = after || pendingAfterUnlock; pendingAfterUnlock = null;
+  if (fn) await fn();
+  if (S.panel === 'vault') renderVault();
+}
+function bad(input) { input.classList.remove('bad'); void input.offsetWidth; input.classList.add('bad'); input.focus(); }
+
+let vaultQuery = '';
+async function vaultOpen(p) {
+  const r = await window.api.vault('list'); if (!r.ok) return renderVault();
+  const matches = await window.api.vault('matches');
+  const q = h('input', { class: 'field', placeholder: T('Tresor durchsuchen'), value: vaultQuery });
+  const list = h('div', { class: 'inner' });
+  const draw = (items, enter) => {
+    list.innerHTML = '';
+    const ql = vaultQuery.toLowerCase();
+    if (matches.ok && matches.items.length && !ql) {
+      list.append(h('div', { class: 'vsection' }, T('Für {0}', matches.host)));
+      for (const it of matches.items) list.append(h('div', { class: 'row' }, h('div', { class: 'rc', onclick: async (e) => { const r2 = await window.api.vault('fill', it.id); if (r2.ok) { burst(e.currentTarget, 12); toast(T('Eingefügt in {0}', matches.host)); } } },
+        h('div', { class: 'ricon' }, favImg(null, 'https://' + it.site)), h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, it.user || T('(ohne Name)')), h('div', { class: 'rsub' }, T('Klicken zum Einfügen'))),
+        h('span', { class: 'btn primary', style: 'height:28px;padding:0 10px' }, ico('key'), T('Einfügen')))));
+      list.append(h('div', { class: 'vsection' }, T('Alle Passwörter')));
+    }
+    const l = items.filter(i => !ql || i.site.toLowerCase().includes(ql) || i.user.toLowerCase().includes(ql));
+    if (!l.length) { list.append(emptyState(ql ? T('Nix gefunden') : T('Tresor ist leer'), ql ? T('Kein Eintrag passt') : T('Speicher Logins beim Anmelden oder leg sie mit Neu an'))); return; }
+    const cards = l.map(vcard); list.append(...cards); if (enter) stagger(cards);
+  };
+  q.oninput = () => { vaultQuery = q.value; draw(r.items); };
+  const scroller = h('div', { class: 'scroll' }, list);
+  p.append(
+    h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q),
+      h('button', { class: 'btn primary', title: T('Neuer Eintrag'), onclick: () => vaultForm(p) }, ico('plus'), T('Neu')),
+      h('button', { class: 'ib press', title: T('Tresor sperren'), onclick: async () => { await window.api.vault('lock'); renderVault(); }, html: ICON.lock })),
+    scroller);
+  elastic(scroller);
+  draw(r.items, true);
+}
+function vcard(it) {
+  const pwv = h('span', { class: 'v masked' }, '••••••••••');
+  let shown = false;
+  const copyBtn = (field) => h('button', { class: 'mini press', title: T('Kopieren'), onclick: async (e) => {
+    const b = e.currentTarget; await window.api.vault('copy', { id: it.id, field });
+    b.replaceChildren(ico('check')); b.classList.add('copied'); burst(b, 8);
+    setTimeout(() => { b.replaceChildren(ico('copy')); b.classList.remove('copied'); }, 1300);
+    toast(field === 'user' ? T('Benutzername kopiert') : T('Passwort kopiert, wird in 30s geleert'));
+  } }, ico('copy'));
+  const card = h('div', { class: 'vcard' },
+    h('div', { class: 'vh', onclick: () => {
+      const open = !card.classList.contains('open');
+      for (const c of $$('.vcard.open')) if (c !== card) c.classList.remove('open');
+      card.classList.toggle('open', open);
+    } },
+      h('div', { class: 'ricon', style: 'width:30px;height:30px;border-radius:9px;background:var(--elev2);display:grid;place-items:center' }, favImg(null, 'https://' + it.site.replace(/^https?:\/\//, ''))),
+      h('div', { class: 'rtext', style: 'flex:1;min-width:0' }, h('div', { class: 'rtitle', style: 'font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, it.site), h('div', { class: 'rsub', style: 'color:var(--muted);font-size:11.5px' }, it.user || T('(ohne Name)'))),
+      h('span', { html: ICON.chev })),
+    h('div', { class: 'vb' }, h('div', {}, h('div', { class: 'vbi' },
+      h('div', { class: 'kv' }, h('span', { class: 'k' }, T('User')), h('span', { class: 'v' }, it.user || '–'), copyBtn('user')),
+      h('div', { class: 'kv' }, h('span', { class: 'k' }, T('Pass')), pwv,
+        h('button', { class: 'mini press', title: T('Anzeigen'), onclick: async () => {
+          shown = !shown;
+          if (shown) { const r = await window.api.vault('reveal', it.id); pwv.textContent = r.pass || ''; pwv.classList.remove('masked'); setTimeout(() => { if (shown) { shown = false; pwv.textContent = '••••••••••'; pwv.classList.add('masked'); } }, 15000); }
+          else { pwv.textContent = '••••••••••'; pwv.classList.add('masked'); }
+        } }, ico('eye')), copyBtn('pass')),
+      it.note ? h('div', { class: 'kv' }, h('span', { class: 'k' }, T('Notiz')), h('span', { class: 'v', style: 'font-family:inherit' }, it.note)) : null,
+      h('div', { class: 'vrow' },
+        h('button', { class: 'btn', style: 'flex:1', onclick: () => vaultForm(panes.vault, it) }, ico('edit'), T('Bearbeiten')),
+        holdButton(T('Löschen'), async () => { await window.api.vault('delete', it.id); card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.9)' }], { duration: 250, fill: 'forwards' }).onfinish = () => renderVault(); }, 900))))));
+  return card;
+}
+async function vaultForm(p, it) {
+  const curHost = hostOf(S.tabs.get(S.active)?.url || '');
+  const site = h('input', { class: 'field', placeholder: T('Seite, z. B. github.com'), value: it ? it.site : (curHost && !curHost.includes('newtab') ? curHost : '') });
+  const user = h('input', { class: 'field', placeholder: T('Benutzername oder E-Mail'), value: it ? it.user : '' });
+  const pass = h('input', { class: 'field', type: 'password', placeholder: it ? T('Neues Passwort (leer lassen = behalten)') : T('Passwort') });
+  const note = h('input', { class: 'field', placeholder: T('Notiz (optional)'), value: it ? it.note : '' });
+  const [m, lab] = meterFor(pass);
+  const gen = h('button', { class: 'btn', title: T('Sicheres Passwort generieren'), onclick: (e) => { pass.value = genPassword(); pass.type = 'text'; pass.dispatchEvent(new Event('input')); burst(e.currentTarget, 10); } }, ico('dice'), T('Generieren'));
+  const showB = h('button', { class: 'btn', onclick: () => pass.type = pass.type === 'password' ? 'text' : 'password' }, ico('eye'));
+  const saveB = h('button', { class: 'btn primary', style: 'flex:1', onclick: async () => {
+    if (!site.value.trim()) return bad(site);
+    if (!it && !pass.value) return bad(pass);
+    const data = { site: site.value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''), user: user.value, pass: pass.value, note: note.value, strength: strength(pass.value) };
+    const r = it ? await window.api.vault('update', Object.assign({ id: it.id }, data)) : await window.api.vault('add', data);
+    if (!r.ok) return bad(site);
+    burst(saveB, 18); toast(it ? T('Gespeichert') : T('Im Tresor gespeichert')); renderVault();
+  } }, ico('check'), T('Speichern'));
+  p.innerHTML = '';
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, it ? T('Eintrag bearbeiten') : T('Neues Passwort'))),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' }, site, user, h('div', { class: 'gen' }, pass, showB), m, lab, gen, note,
+      h('div', { class: 'vrow' }, h('button', { class: 'btn ghost', onclick: () => renderVault() }, T('Abbrechen')), saveB)))));
+  const inner = $('.vbox', p); inner.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'cubic-bezier(.22,1,.36,1)' });
+  setTimeout(() => (it ? user : site).focus(), 50);
+}
+
+/* ---------- password offer infobar ---------- */
+function showCredOffer(c) {
+  S.cred = c;
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const close = () => { body.classList.remove('info'); syncLayout(); S.cred = null; window.api.dismissCred(); };
+  const msg = h('span', { class: 'msg' });
+  // build the sentence safely: host and user are inserted as text, never as HTML
+  const parts = T(c.update ? 'Passwort für {0}{1} aktualisieren?' : 'Login für {0}{1} im Tresor speichern?', '\u0000', '\u0001').split(/(\u0000|\u0001)/);
+  for (const part of parts) {
+    if (part === '\u0000') msg.append(h('b', {}, c.host));
+    else if (part === '\u0001') { if (c.user) msg.append(' (' + c.user + ')'); }
+    else msg.append(part);
+  }
+  const doSave = async () => {
+    const r = await window.api.vault('savePending');
+    if (r.ok) { burst(saveB, 18); setTimeout(close, 250); if (S.panel === 'vault') renderVault(); }
+  };
+  const saveB = h('button', { class: 'btn primary press' }, ico('check'), T('Speichern'));
+  bar.append(h('span', { class: 'ico', html: ICON.key }), msg);
+  if (!c.exists) {
+    saveB.lastChild.textContent = T('Tresor einrichten');
+    saveB.onclick = () => { pendingAfterUnlock = async () => { await doSave(); }; openPanel('vault'); };
+  } else if (c.locked) {
+    const pw = h('input', { class: 'field', type: 'password', placeholder: T('Master Passwort') });
+    saveB.onclick = async () => {
+      if (!pw.value) return bad(pw);
+      const r = await window.api.vault('unlock', pw.value);
+      if (!r.ok) return bad(pw);
+      S.vault.unlocked = true; doSave();
+    };
+    pw.addEventListener('keydown', e => e.key === 'Enter' && saveB.click());
+    bar.append(pw);
+  } else saveB.onclick = doSave;
+  bar.append(saveB, h('button', { class: 'btn ghost press', onclick: close }, T('Nicht jetzt')));
+  body.classList.add('info'); syncLayout();
+}
+
+/* ---------- settings ---------- */
+function segs(options, value, onChange) {
+  const wrap = h('div', { class: 'segs' }, h('i', { class: 'si' }));
+  const place = () => { const b = $('button.on', wrap); if (!b) return; const si = $('.si', wrap); si.style.width = b.offsetWidth + 'px'; si.style.transform = `translateX(${b.offsetLeft - 3}px)`; };
+  for (const [v, l] of options) wrap.append(h('button', { 'data-v': v, class: v === value ? 'on' : '', onclick: (e) => { $$('button', wrap).forEach(b => b.classList.toggle('on', b === e.currentTarget)); place(); onChange(v); } }, l));
+  requestAnimationFrame(() => requestAnimationFrame(place));
+  return wrap;
+}
+let themeSegs = null;
+async function renderSettings() {
+  const p = panes.settings; p.innerHTML = '';
+  const s = S.settings;
+  const isNew = s.homepage === 'app://newtab/';
+  const BN = S.brand.name;
+  const homeInput = h('input', { class: 'field', placeholder: T('z. B. youtube.com'), value: isNew ? '' : s.homepage });
+  const homeVal = h('div', { class: 'homeval' }, isNew ? T('{0} Startseite', BN) : s.homepage);
+  const saveHome = async (v) => { S.settings = await window.api.settings('homepage', v); homeVal.textContent = S.settings.homepage === 'app://newtab/' ? T('{0} Startseite', BN) : S.settings.homepage; homeVal.animate([{ transform: 'scale(1.08)', color: 'var(--text)' }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.34,1.56,.64,1)' }); };
+  homeInput.addEventListener('keydown', e => { if (e.key === 'Enter' && homeInput.value.trim()) { saveHome(homeInput.value.trim()); toast(T('Startseite gespeichert')); } });
+  const adT = h('button', { class: 'toggle' + (s.adblock ? ' on' : ''), onclick: async () => { const on = !adT.classList.contains('on'); adT.classList.toggle('on', on); S.settings = await window.api.settings('adblock', on); body.classList.toggle('adoff', !on); } });
+  const card = (icon, title, ...kids) => h('div', { class: 'scard' }, h('h4', { html: ICON[icon] }, title), ...kids);
+  const c1 = card('home', T('Startseite'),
+    homeVal,
+    h('div', { class: 'gen' }, homeInput, h('button', { class: 'btn primary', onclick: () => { if (homeInput.value.trim()) { saveHome(homeInput.value.trim()); toast(T('Startseite gespeichert')); } else bad(homeInput); } }, T('OK'))),
+    h('div', { class: 'vrow' },
+      h('button', { class: 'btn', style: 'flex:1', onclick: () => { saveHome('current'); toast(T('Aktuelle Seite ist jetzt deine Startseite')); } }, T('Aktuelle Seite nehmen')),
+      h('button', { class: 'btn', style: 'flex:1', onclick: () => { homeInput.value = ''; saveHome('app://newtab/'); toast(T('Zurück auf die {0} Startseite', BN)); } }, T('Standard'))));
+  const c2 = card('rocket', T('Beim Start öffnen'), segs([['home', T('Startseite')], ['restore', T('Letzte Tabs')]], s.startup, async v => S.settings = await window.api.settings('startup', v)));
+  const c3 = card('shield', T('Adblocker'), h('div', { class: 'srow' }, h('p', {}, T('Blockt Werbung und Tracker mit den Ghostery Filterlisten. Werden alle paar Tage automatisch aktualisiert.')), adT),
+    h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Insgesamt geblockt')), h('span', { class: 'odo', id: 'odoTotal', style: 'color:var(--accent)' })));
+  const PRESETS = ['#F5B5C5', '#A7C7E7', '#8FB996', '#C9B6F2', '#F7C98B', '#F49C8B', '#8ED1C6', '#E6E6E6'];
+  const hexv = h('span', { class: 'hexval' }, s.accent.toUpperCase());
+  const sws = h('div', { class: 'swatches' });
+  const setAccent = async (hex, el) => {
+    S.settings.accent = hex; paint(); hexv.textContent = hex.toUpperCase();
+    $$('.sw', sws).forEach(x => x.classList.toggle('on', x === el));
+    clearTimeout(setAccent.t); setAccent.t = setTimeout(async () => { S.settings = Object.assign(S.settings, await window.api.settings('accent', hex)); }, 120);
+  };
+  for (const hex of PRESETS) {
+    const b = h('button', { class: 'sw' + (hex.toLowerCase() === s.accent.toLowerCase() ? ' on' : ''), style: `background:${hex}`, title: hex, onclick: (e) => { setAccent(hex, e.currentTarget); burst(e.currentTarget, 10, hex); } });
+    sws.append(b);
+  }
+  const picker = h('input', { type: 'color', value: s.accent });
+  const custom = h('label', { class: 'sw custom' + (PRESETS.some(p => p.toLowerCase() === s.accent.toLowerCase()) ? '' : ' on'), title: T('Eigene Farbe') }, ico('plus'), picker);
+  picker.addEventListener('input', () => setAccent(picker.value, custom));
+  sws.append(custom);
+  const tintT = h('button', { class: 'toggle' + (s.tint !== false ? ' on' : ''), onclick: async () => { const on = !tintT.classList.contains('on'); tintT.classList.toggle('on', on); S.settings.tint = on; paint(); S.settings = Object.assign(S.settings, await window.api.settings('tint', on)); } });
+  const c4 = card('moon', T('Design & Farben'),
+    themeSegs = segs([['dark', T('Dunkel')], ['light', T('Hell')]], body.classList.contains('dark') ? 'dark' : 'light', v => { if (!body.classList.contains(v)) switchTheme(); }),
+    h('div', { class: 'srow' }, h('span', {}, T('Akzentfarbe')), hexv), sws,
+    h('div', { class: 'srow' }, h('p', {}, T('Hintergrund leicht in der Akzentfarbe tönen')), tintT));
+  const eng = h('div', { class: 'engine-grid' });
+  for (const [k, name] of Object.entries(s.engines || {})) eng.append(h('button', { class: k === s.search ? 'on' : '', onclick: async (e) => { $$('button', eng).forEach(b => b.classList.toggle('on', b === e.currentTarget)); S.settings = await window.api.settings('search', k); setPlaceholder(); } }, name));
+  const c6 = card('search', T('Suchmaschine'), eng);
+  const langs = h('div', { class: 'engine-grid' });
+  for (const [k, name] of Object.entries(I18N.LANGS)) langs.append(h('button', { class: k === I18N.getLang() ? 'on' : '', onclick: async () => { S.settings = await window.api.settings('lang', k); applyLanguage(); } }, name));
+  const c7 = card('globe', T('Sprache'), langs);
+  const redT = h('button', { class: 'toggle' + (s.reduceMotion ? ' on' : ''), onclick: async () => { const on = !redT.classList.contains('on'); redT.classList.toggle('on', on); body.classList.toggle('reduce', on); S.settings = await window.api.settings('reduceMotion', on); } });
+  const sleepT = h('button', { class: 'toggle' + (s.tabSleep !== false ? ' on' : ''), onclick: async () => { const on = !sleepT.classList.contains('on'); sleepT.classList.toggle('on', on); S.settings = await window.api.settings('tabSleep', on); } });
+  const c8 = card('rocket', T('Leistung'),
+    h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Animationen reduzieren')), h('p', {}, T('Spart Leistung auf schwächeren PCs.'))), redT),
+    h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Inaktive Tabs schlafen legen')), h('p', {}, T('Tabs, die du 20 Minuten nicht benutzt, geben ihren Speicher frei und laden beim Öffnen neu.'))), sleepT));
+  const c5 = card('key', T('Daten & Sicherheit'),
+    h('p', {}, T('Verlauf, Lesezeichen und Einstellungen sind auf deinem PC mit Windows Verschlüsselung (DPAPI) an dein Konto gebunden. Passwörter liegen extra im Tresor mit Master Passwort.')),
+    holdButton(T('Alle Browserdaten löschen (halten)'), async () => { await window.api.settings('clearAll'); toast(T('Verlauf, Cookies und Cache gelöscht')); }));
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c3, c8, c5,
+    h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} 1.0${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Einstellungen'))), sc);
+  elastic(sc);
+  stagger($$('.scard', p));
+  setOdo($('#odoTotal'), S.blockedTotal);
+}
+
+/* =====================================================================
+   EVENTS FROM MAIN
+   ===================================================================== */
+
+api.on('tab:created', (t) => addTab(t));
+api.on('tab:closed', (id) => removeTab(id));
+api.on('tab:active', (id) => setActive(id));
+api.on('tab:update', (t) => {
+  const cur = S.tabs.get(t.id); if (!cur) return;
+  Object.assign(cur, t); renderTab(cur);
+  if (t.id === S.active) applyActive(cur, t);
+});
+api.on('blocked', (b) => {
+  S.blockedTotal = b.total;
+  if (b.tab !== S.blockedTab) { S.blockedTab = b.tab; setOdo($('#odo'), b.tab); const t = S.tabs.get(S.active); if (t) t.blocked = b.tab; }
+  const ot = $('#odoTotal'); if (ot) setOdo(ot, b.total);
+  $('#shield').title = T('Adblocker: {0} auf dieser Seite, {1} insgesamt', S.blockedTab, b.total.toLocaleString(I18N.locale()));
+});
+api.on('dl:update', updateDownload);
+api.on('dl:started', () => { const b = $('#dlBtn'); b.animate([{ transform: 'translateY(-6px)' }, { transform: 'translateY(2px)' }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.34,1.56,.64,1)' }); });
+api.on('cred-offer', showCredOffer);
+api.on('shortcut', shortcut);
+api.on('focus-address', () => setTimeout(() => addr.focus(), 30));
+api.on('win:state', (s) => { body.classList.toggle('maxed', s.maximized); body.classList.toggle('winfull', s.fullscreen); });
+api.on('vault:locked', () => { S.vault.unlocked = false; if (S.panel === 'vault') renderVault(); });
+api.on('vault:unlocked', () => { S.vault.unlocked = true; });
+api.on('fullscreen', () => {});
+
+(async () => {
+  const init = await api.init();
+  S.settings = init.settings; S.brand = init.brand; S.blockedTotal = init.blocked; S.downloads = init.downloads || [];
+  document.title = S.brand.name; $('.brand').title = S.brand.name;
+  body.classList.remove('dark', 'light'); body.classList.add(init.settings.theme === 'light' ? 'light' : 'dark');
+  I18N.setLang(S.settings.lang || 'en');
+  body.classList.toggle('reduce', !!S.settings.reduceMotion);
+  paint(); relabel(); setPlaceholder();
+  body.classList.toggle('adoff', !init.settings.adblock);
+  body.classList.toggle('maxed', !!init.maximized);
+  setOdo($('#odo'), 0);
+  fitStrip();
+  api.ready();
+})();
+window.addEventListener('blur', () => { if (document.activeElement === addr) addr.blur(); });
