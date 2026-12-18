@@ -1,6 +1,6 @@
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, protocol, net,
-  shell, safeStorage, Menu, clipboard, powerMonitor
+  shell, safeStorage, Menu, clipboard, powerMonitor, dialog
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -38,7 +38,7 @@ const pageBg = () => Palette.palette(settings.accent, settings.theme, settings.t
 const pubSettings = () => ({ homepage: settings.homepage, startup: settings.startup, theme: settings.theme, adblock: settings.adblock, accent: settings.accent, tint: settings.tint, search: settings.search, lang: settings.lang, reduceMotion: settings.reduceMotion, tabSleep: settings.tabSleep,
   httpsFirst: settings.httpsFirst, gpc: settings.gpc, keepLogin: settings.keepLogin, clearHistoryOnExit: settings.clearHistoryOnExit, clearCookiesOnExit: settings.clearCookiesOnExit,
   autostart: settings.autostart, startMinimized: settings.startMinimized, vaultLock: settings.vaultLock, lockOnSleep: settings.lockOnSleep, perms: settings.perms,
-  archiveDays: settings.archiveDays, cookieBanners: settings.cookieBanners, cleanUrls: settings.cleanUrls, sidebar: settings.sidebar, sidebarApps: settings.sidebarApps, focus: settings.focus, checkUpdates: settings.checkUpdates, dupWarn: settings.dupWarn, tabPreview: settings.tabPreview, sortDownloads: settings.sortDownloads,
+  archiveDays: settings.archiveDays, cookieBanners: settings.cookieBanners, cleanUrls: settings.cleanUrls, sidebar: settings.sidebar, sidebarApps: settings.sidebarApps, focus: settings.focus, checkUpdates: settings.checkUpdates, dupWarn: settings.dupWarn, tabPreview: settings.tabPreview, sortDownloads: settings.sortDownloads, popupBlock: settings.popupBlock, strictBlock: settings.strictBlock, liquidScroll: settings.liquidScroll,
   workspaces: settings.workspaces.map(w => ({ id: w.id, name: w.name, color: w.color })), currentWs: settings.currentWs, installed: isInstalled(), version: app.getVersion(), engines: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
 const TOP = 88;          // titlebar + toolbar height in the UI
 const M = 8;             // margin around the page card
@@ -49,21 +49,32 @@ function appProtocol(req) {
   const pagesDir = path.join(__dirname, 'pages');
   const u = new URL(req.url);
   const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'newtab.html';
+  if (u.host === 'library') return libraryResponse(decodeURIComponent(u.pathname).replace(/^\/+/, ''));
   if (u.host !== 'newtab') return new Response('not found', { status: 404 });
   const file = path.normalize(path.join(pagesDir, rel));
   if (!file.startsWith(pagesDir + path.sep)) return new Response('no', { status: 403 });
   return net.fetch(pathToFileURL(file).toString());
 }
+// With the browser lock on, every store is additionally sealed (AES-256-GCM) with a data key
+// that only exists in RAM after the browser password was entered. DPAPI stays as the outer layer.
+let dataKey = null;     // Buffer(32) while unlocked and the lock is set up
+let dataReady = true;   // false while the browser starts locked: nothing may be written then
+function readStore(name) {
+  const buf = fs.readFileSync(P(name + '.dat'));
+  const txt = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString('utf8');
+  let obj = JSON.parse(txt);
+  if (obj && obj.__sealed) obj = JSON.parse(open(dataKey, obj.box).toString('utf8'));
+  return obj;
+}
 function load(name, def) {
-  try {
-    const buf = fs.readFileSync(P(name + '.dat'));
-    const txt = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString('utf8');
-    return Object.assign(Array.isArray(def) ? [] : {}, def, JSON.parse(txt));
-  } catch { return def; }
+  try { return Object.assign(Array.isArray(def) ? [] : {}, def, readStore(name)); } catch { return def; }
 }
 function save(name, obj) {
+  if (!dataReady && name !== 'boot') return;
   try {
-    const txt = JSON.stringify(obj);
+    let txt = JSON.stringify(obj);
+    if (dataKey && name !== 'boot') txt = JSON.stringify({ __sealed: 1, box: seal(dataKey, Buffer.from(txt, 'utf8')) });
+    if (name === 'settings') saveBoot(obj);
     const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(txt) : Buffer.from(txt, 'utf8');
     fs.writeFileSync(P(name + '.dat'), data);
   } catch (e) { console.error('save', name, e); }
@@ -75,18 +86,16 @@ function saveSoon(name, getter, ms = 800) {
 }
 
 let settings, bookmarks, history, stats, downloadsList;
-function loadAll() {
-  settings = load('settings', {
-    homepage: NEWTAB, startup: 'home', theme: 'dark', adblock: true,
-    accent: BRAND.accent, tint: true, search: BRAND.search, lang: 'en', reduceMotion: false, tabSleep: true,
-    httpsFirst: true, gpc: true, keepLogin: true, clearHistoryOnExit: false, clearCookiesOnExit: false,
-    autostart: false, startMinimized: false, vaultLock: 15, lockOnSleep: true, perms: {},
-    cookieBanners: true, cleanUrls: true, zoom: {}, groups: {}, lastGroups: [], workspaces: [], currentWs: null,
-    sidebar: true, sidebarApps: null, focus: { sites: ['youtube.com', 'instagram.com', 'tiktok.com', 'twitch.tv', 'reddit.com', 'x.com'], until: 0 },
-    checkUpdates: true, forceDark: {}, archive: [], archiveDays: 7, watches: [], lastActive: [],
-    dupWarn: true, tabPreview: true, sortDownloads: true, pwGen: { len: 20, digits: true, symbols: true }, colors: [],
-    bounds: { width: 1320, height: 840 }, lastTabs: []
-  });
+// the few settings the locked start screen needs (colours, language, window size); everything else stays sealed
+const BOOT_KEYS = ['theme', 'accent', 'tint', 'lang', 'reduceMotion', 'bounds', 'autostart', 'startMinimized'];
+function saveBoot(st) { const b = {}; for (const k of BOOT_KEYS) b[k] = st[k]; save('boot', b); }
+function loadAll(bootOnly) {
+  if (bootOnly) {
+    settings = Object.assign(defaultSettings(), load('boot', {}));
+    bookmarks = []; history = []; stats = { blocked: 0 }; downloadsList = []; notes = {};
+    return;
+  }
+  settings = load('settings', defaultSettings());
   bookmarks = load('bookmarks', []);
   history = load('history', []);
   stats = load('stats', { blocked: 0 });
@@ -95,6 +104,19 @@ function loadAll() {
   if (!Array.isArray(bookmarks)) bookmarks = [];
   if (!Array.isArray(history)) history = [];
   if (!Array.isArray(downloadsList)) downloadsList = [];
+}
+function defaultSettings() {
+  return ({
+    homepage: NEWTAB, startup: 'home', theme: 'dark', adblock: true,
+    accent: BRAND.accent, tint: true, search: BRAND.search, lang: 'en', reduceMotion: false, tabSleep: true,
+    httpsFirst: true, gpc: true, keepLogin: true, clearHistoryOnExit: false, clearCookiesOnExit: false,
+    autostart: false, startMinimized: false, vaultLock: 15, lockOnSleep: true, perms: {},
+    cookieBanners: true, cleanUrls: true, zoom: {}, groups: {}, lastGroups: [], workspaces: [], currentWs: null,
+    sidebar: true, sidebarApps: null, focus: { sites: ['youtube.com', 'instagram.com', 'tiktok.com', 'twitch.tv', 'reddit.com', 'x.com'], until: 0 },
+    checkUpdates: true, forceDark: {}, archive: [], archiveDays: 7, watches: [], lastActive: [],
+    dupWarn: true, tabPreview: true, sortDownloads: true, pwGen: { len: 20, digits: true, symbols: true }, colors: [],
+    bounds: { width: 1320, height: 840 }, lastTabs: [], library: [], popupBlock: true, popupAllow: [], strictBlock: false, strictOff: [], liquidScroll: true
+  });
 }
 const persistHistory = () => saveSoon('history', () => history.slice(0, 5000));
 const persistBookmarks = () => saveSoon('bookmarks', () => bookmarks, 200);
@@ -139,6 +161,7 @@ function createWindow() {
   win.on('leave-full-screen', () => { sendState(); applyLayout(true); });
   win.on('close', () => {
     settings.bounds = Object.assign({}, win.getNormalBounds(), { maximized: win.isMaximized() });
+    if (coldLocked) { saveBoot(settings); return; }
     settings.lastGroups = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).group || null);
     settings.lastActive = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).lastActive || Date.now());
     settings.lastTabs = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).sleeping?.url || tabs.get(id).view.webContents.getURL()).filter(u => u && !u.includes('error.html'));
@@ -264,12 +287,13 @@ function targetBounds() {
 function inSplit(id) { return split && split.includes(id) && tabs.has(split[0]) && tabs.has(split[1]); }
 function visibleViews() {
   const out = [];
+  if (appLocked) return out;
   const area = targetBounds();
   if (!htmlFullscreen && inSplit(activeId)) {
     const half = Math.floor((area.width - M) / 2);
     out.push([tabs.get(split[0]).view, { x: area.x, y: area.y, width: half, height: area.height }]);
     out.push([tabs.get(split[1]).view, { x: area.x + half + M, y: area.y, width: area.width - half - M, height: area.height }]);
-  } else if (tabs.get(activeId)) out.push([tabs.get(activeId).view, area]);
+  } else if (tabs.get(activeId) && !internalOf(tabs.get(activeId).view.webContents.getURL())) out.push([tabs.get(activeId).view, area]);
   if (peek && !htmlFullscreen) {
     // the preview floats above everything, the page behind it is hidden and the UI draws a dimmed backdrop
     const pw = Math.round(area.width * 0.86), ph = Math.round(area.height - 70);
@@ -313,6 +337,7 @@ function applyLayout(instant) {
 function toUrl(input) {
   let s = String(input || '').trim();
   if (!s) return null;
+  { const m = /^([a-z]+):\/\/([a-z]+)\/?$/i.exec(s); if (m && !/^(https?|app|file)$/i.test(m[1]) && PANEL_TABS[m[2].toLowerCase()]) return panelUrl(m[2].toLowerCase()); }
   if (/^(https?|app|file|view-source):/i.test(s)) return s;
   if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(s)) return 'http://' + s;
   if (!/\s/.test(s) && /^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(s)) return 'https://' + s;
@@ -326,8 +351,9 @@ function tabInfo(id) {
   const wc = t.view.webContents;
   if (t.sleeping) return Object.assign({ id, loading: false, canBack: false, canForward: false, blocked: 0, bookmarked: bookmarks.some(b => b.url === t.sleeping.url), vaultMatches: 0, sleeping: true }, t.sleeping);
   const url = wc.getURL();
+  const internal = internalOf(url);
   return {
-    id, url, title: wc.getTitle() || url, loading: wc.isLoading(),
+    id, url, title: internal ? T(PANEL_TABS[internal]) : (wc.getTitle() || url), internal, loading: wc.isLoading(),
     canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     favicon: t.favicon || null, blocked: t.blocked || 0,
     bookmarked: bookmarks.some(b => b.url === url),
@@ -356,7 +382,10 @@ function createTab(url, activate = true, afterId = null, priv = false, opts = {}
   if (pos >= 0) tabOrder.splice(pos + 1, 0, id); else tabOrder.push(id);
 
   wc.setWindowOpenHandler(({ url: u, disposition }) => {
-    if (u && u !== 'about:blank' && /^(https?|app):/i.test(u)) createTab(u, disposition !== 'background-tab', id, !!tabs.get(id)?.priv, { container: tabs.get(id)?.container, group: tabs.get(id)?.group });
+    if (u && u !== 'about:blank' && /^(https?|app):/i.test(u)) {
+      if (allowPopup(id, u)) createTab(u, disposition !== 'background-tab', id, !!tabs.get(id)?.priv, { container: tabs.get(id)?.container, group: tabs.get(id)?.group });
+      else popupBlocked(id, u);
+    }
     return { action: 'deny' };
   });
   wc.on('did-start-loading', () => { tabs.get(id) && (tabs.get(id).blocked = 0); pushTab(id, { progress: 0.12 }); });
@@ -401,9 +430,9 @@ function createTab(url, activate = true, afterId = null, priv = false, opts = {}
   wc.on('audio-state-changed', () => pushTab(id));
   wc.on('found-in-page', (e, r) => { if (id === activeId || inSplit(id)) send('find:result', { id, active: r.activeMatchOrdinal, total: r.matches, final: r.finalUpdate }); });
   wc.on('zoom-changed', (e, dir) => setZoom(id, dir === 'in' ? 1 : -1));
-  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) view.setBackgroundColor(/^app:/.test(e.url) ? pageBg() : '#ffffff'); });
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) view.setBackgroundColor(/^app:\/\/newtab/.test(e.url) ? pageBg() : '#ffffff'); });
   wc.on('did-navigate', (e, u, code) => { applySiteZoom(id); checkFocus(id, u); if ((code === 404 || code === 410) && /^https?:/.test(u)) send('page404', { id, url: u }); });
-  wc.on('dom-ready', () => { const t0 = tabs.get(id); if (!t0) return; if ((t0.volume ?? 1) !== 1 || (t0.speed ?? 1) !== 1) sendMedia(id); applyForceDark(id); });
+  wc.on('dom-ready', () => { const t0 = tabs.get(id); if (!t0) return; applyLiquid(wc); if ((t0.volume ?? 1) !== 1 || (t0.speed ?? 1) !== 1) sendMedia(id); applyForceDark(id); });
   wc.on('focus', () => { if (inSplit(id) && activeId !== id) { activeId = id; send('tab:active', id); pushTab(id); } });
 
   send('tab:created', Object.assign(tabInfo(id) || { id }, { url, index: tabOrder.indexOf(id) }));
@@ -440,9 +469,14 @@ function closeTab(id) {
     else activeId = null;
   }
   hidePop('tip');
+  rememberClosed(t);
   if (shown.has(t.view)) { try { win.contentView.removeChildView(t.view); } catch {} shown.delete(t.view); }
+  // really stop the page: no sound, no network, then destroy it without waiting for beforeunload
+  try { t.view.webContents.setAudioMuted(true); t.view.webContents.stop(); } catch {}
+  if (t.view.webContents.isDevToolsOpened()) try { t.view.webContents.closeDevTools(); } catch {}
+  t.thumb = null;
   if (split && split.includes(id)) { split = null; send('split', null); }
-  t.view.webContents.close();
+  try { t.view.webContents.close({ waitForBeforeUnload: false }); } catch {}
   tabs.delete(id);
   tabOrder = tabOrder.filter(x => x !== id);
   if (t.group) { cleanupGroups(); sendGroups(); }
@@ -454,6 +488,7 @@ function closeTab(id) {
 /* ---------- keyboard shortcuts while a page has focus ---------- */
 function handleKeys(e, input) {
   if (input.type !== 'keyDown') return;
+  const xk = extraKey(input); if (xk) { e.preventDefault(); runAct(xk); return; }
   const c = input.control || input.meta, k = input.key.toLowerCase();
   let act = null;
   if (c && input.shift && k === 'n') act = 'newprivate';
@@ -479,6 +514,7 @@ function handleKeys(e, input) {
   else if (input.alt && k === 'arrowright') act = 'forward';
   else if (k === 'f11') act = 'fullscreen';
   else if (k === 'escape' && htmlFullscreen) { tabs.get(activeId)?.view.webContents.executeJavaScript('document.exitFullscreen&&document.exitFullscreen()').catch(() => {}); return; }
+  else if (k === 'escape' && tabs.get(activeId)?.view.webContents.isLoading()) { tabs.get(activeId).view.webContents.stop(); return; }
   if (!act) return;
   e.preventDefault();
   if (act === 'zoomin' || act === 'zoomout' || act === 'zoomreset') { setZoom(activeId, act === 'zoomin' ? 1 : act === 'zoomout' ? -1 : 0); return; }
@@ -564,6 +600,7 @@ async function initAdblock() {
   }
 }
 function hookBlocker() {
+  applyStrict();
     blocker.on('request-blocked', (req) => {
       stats.blocked++;
       const t = tabs.get(req.tabId); if (t) t.blocked++;
@@ -706,16 +743,20 @@ let clipTimer = null;
 /* ---------- IPC ---------- */
 function setupIpc() {
   const isUI = (e) => win && e.sender === win.webContents;
-  const isPawPage = (e) => (e.senderFrame?.url || '').startsWith('app://');
+  const isPawPage = (e) => (e.senderFrame?.url || '').startsWith('app://newtab/');
 
   ipcMain.handle('init', (e) => isUI(e) ? {
-    settings: pubSettings(), brand: { name: BRAND.name, footer: BRAND.footer, updateRepo: BRAND.updateRepo || null },
+    applock: lockStatus(),
+    settings: pubSettings(), brand: { name: BRAND.name, id: BRAND.id, footer: BRAND.footer, updateRepo: BRAND.updateRepo || null },
     blocked: stats.blocked, maximized: win.isMaximized(), vault: { exists: vaultExists(), unlocked: !!vaultKey },
     downloads: downloadsList.slice(0, 100), platform: process.platform
   } : null);
 
   ipcMain.on('ui:ready', (e) => {
     if (!isUI(e)) return;
+    if (coldLocked) { send('applock', lockStatus()); return; }
+    if (appLocked) send('applock', lockStatus());
+    if (tabs.size) { for (const id of orderedTabs()) send('tab:created', Object.assign(tabInfo(id) || { id }, { index: tabOrder.indexOf(id) })); if (activeId != null) send('tab:active', activeId); return; }
     const restore = settings.startup === 'restore' && settings.lastTabs?.length ? settings.lastTabs : null;
     const argFile = process.argv.slice(1).find(a => /\.html?$/i.test(a) && fs.existsSync(a));
     const argUrl = process.argv.slice(1).find(a => /^https?:\/\//i.test(a)) || (argFile ? pathToFileURL(argFile).toString() : null);
@@ -869,7 +910,7 @@ function setupIpc() {
       if (key === 'accent' && /^#[0-9a-f]{6}$/i.test(val)) settings.accent = val;
       if (key === 'tint') settings.tint = !!val;
       win.setBackgroundColor(winBg());
-      for (const t of tabs.values()) t.view.setBackgroundColor(/^app:/.test(t.view.webContents.getURL()) ? pageBg() : '#ffffff');
+      for (const t of tabs.values()) t.view.setBackgroundColor(/^app:\/\/newtab/.test(t.view.webContents.getURL()) ? pageBg() : '#ffffff');
       notifyPages();
     }
     if (key === 'search' && ENGINES[val]) { settings.search = val; notifyPages(); }
@@ -877,7 +918,8 @@ function setupIpc() {
     if (key === 'reduceMotion') settings.reduceMotion = !!val;
     for (const k of ['httpsFirst', 'gpc', 'keepLogin', 'clearHistoryOnExit', 'clearCookiesOnExit', 'lockOnSleep']) if (key === k) settings[k] = !!val;
     if (key === 'autostart' || key === 'startMinimized') { settings[key] = !!val; applyAutostart(); }
-    for (const k of ['cleanUrls', 'checkUpdates', 'dupWarn', 'tabPreview', 'sortDownloads']) if (key === k) settings[k] = !!val;
+    for (const k of ['cleanUrls', 'checkUpdates', 'dupWarn', 'tabPreview', 'sortDownloads', 'popupBlock', 'liquidScroll']) if (key === k) settings[k] = !!val;
+    if (key === 'strictBlock') { settings.strictBlock = !!val; applyStrict(); }
     if (key === 'cookieBanners') { settings.cookieBanners = !!val; rebuildBlocker(); }
     if (key === 'sidebar') { settings.sidebar = !!val; if (!val) sideOpen = null; send('sidebar', pubSidebar()); applyLayout(true); }
     if (key === 'vaultLock') { settings.vaultLock = [0, 5, 15, 30, 60].includes(+val) ? +val : 15; if (vaultKey) touchVault(); }
@@ -1915,22 +1957,412 @@ function setupFeature3Ipc() {
   });
 }
 
+/* =====================================================================
+   FEATURES 4: popup blocker, strict blocking, panels as tabs, dropped files,
+   "My pages" library, Chrome style shortcuts, reopen closed tabs
+   ===================================================================== */
+const { getDomain } = require('tldts-experimental');
+const siteOf = (u) => { try { return getDomain(new URL(u).hostname) || new URL(u).hostname; } catch { return ''; } };
+
+/* ---------- popup blocker: new windows only from real links or the same site ---------- */
+function allowPopup(id, url) {
+  if (!settings.popupBlock) return true;
+  const t = tabs.get(id); if (!t) return false;
+  const from = t.view.webContents.getURL();
+  if (!/^https?:/.test(from)) return true;
+  const site = siteOf(from);
+  if ((settings.popupAllow || []).includes(site)) return true;
+  if (siteOf(url) === site) return true;
+  const l = t.lastLink;
+  if (l && Date.now() - l.time < 2500 && normUrl(l.href) === normUrl(url)) return true; // a real <a target=_blank> click
+  return false;
+}
+function popupBlocked(id, url) {
+  const t = tabs.get(id); if (!t) return;
+  t.blockedPopups = (t.blockedPopups || 0) + 1;
+  const site = siteOf(t.view.webContents.getURL());
+  if (id === activeId) send('popup', { id, url, host: hostOf(url), site, count: t.blockedPopups });
+}
+
+/* ---------- strict mode: third party scripts and frames are blocked (like uBlock hard mode) ---------- */
+let strictAdded = [];
+function strictFilters() {
+  if (!settings.strictBlock) return [];
+  const f = ['*$third-party,script', '*$third-party,subdocument'];
+  for (const d of settings.strictOff || []) f.push(`@@*$third-party,script,domain=${d}`, `@@*$third-party,subdocument,domain=${d}`);
+  return f;
+}
+function applyStrict() {
+  if (!blocker) return;
+  try {
+    if (strictAdded.length) blocker.updateFromDiff({ removed: strictAdded });
+    strictAdded = strictFilters();
+    if (strictAdded.length) blocker.updateFromDiff({ added: strictAdded });
+  } catch (e) { console.error('strict', e); }
+}
+function toggleStrictSite(id) {
+  const u = tabs.get(id ?? activeId)?.view.webContents.getURL(); const d = siteOf(u); if (!d) return;
+  const l = new Set(settings.strictOff || []); l.has(d) ? l.delete(d) : l.add(d);
+  settings.strictOff = [...l]; persistSettings(); applyStrict();
+  tabs.get(id ?? activeId)?.view.webContents.reload();
+}
+function shieldMenu() {
+  const wc = tabs.get(activeId)?.view.webContents; const u = wc?.getURL() || ''; const web = /^https?:/.test(u); const d = siteOf(u);
+  Menu.buildFromTemplate([
+    { label: T('Adblocker'), type: 'checkbox', checked: !!settings.adblock, click: () => { setAdblock(!settings.adblock); persistSettings(); send('settingsChanged', pubSettings()); } },
+    { label: T('Strenger Modus (fremde Skripte blocken)'), type: 'checkbox', checked: !!settings.strictBlock, click: () => { settings.strictBlock = !settings.strictBlock; persistSettings(); applyStrict(); if (wc) wc.reload(); send('settingsChanged', pubSettings()); } },
+    { label: T('Popups blockieren'), type: 'checkbox', checked: settings.popupBlock !== false, click: () => { settings.popupBlock = !settings.popupBlock; persistSettings(); send('settingsChanged', pubSettings()); } },
+    { type: 'separator' },
+    { label: T('Strenger Modus auf {0} aus', d || '…'), type: 'checkbox', enabled: web && !!settings.strictBlock, checked: (settings.strictOff || []).includes(d), click: () => toggleStrictSite(activeId) },
+    { label: T('Popups auf {0} erlauben', d || '…'), type: 'checkbox', enabled: web, checked: (settings.popupAllow || []).includes(d), click: () => { const l = new Set(settings.popupAllow || []); l.has(d) ? l.delete(d) : l.add(d); settings.popupAllow = [...l]; persistSettings(); } }
+  ]).popup({ window: win });
+}
+
+/* ---------- panels as their own tab ---------- */
+const PANEL_TABS = { settings: 'Einstellungen', history: 'Verlauf', downloads: 'Downloads', bookmarks: 'Lesezeichen', vault: 'Tresor', notes: 'Notizen', stats: 'Statistik', watch: 'Beobachtete Seiten', library: 'Meine Seiten', pwgen: 'Werkzeuge' };
+const panelUrl = (p) => 'app://newtab/panel.html?p=' + p;
+function internalOf(u) { const m = /^app:\/\/newtab\/panel\.html\?p=([a-z]+)/.exec(u || ''); return m && PANEL_TABS[m[1]] ? m[1] : null; }
+function openInternal(p) {
+  if (!PANEL_TABS[p]) return;
+  for (const [id, t] of tabs) if (!t.sleeping && internalOf(t.view.webContents.getURL()) === p) return activateTab(id);
+  createTab(panelUrl(p), true, activeId);
+}
+
+/* ---------- liquid scrollbar on pages ---------- */
+function applyLiquid(wc) {
+  if (!settings.liquidScroll || !/^https?:/.test(wc.getURL())) return;
+  wc.insertCSS('html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}', { cssOrigin: 'user' }).catch(() => {});
+  const pal = Palette.palette(settings.accent, settings.theme, settings.tint);
+  wc.send('page:liquid', { color: pal.accent, reduce: !!settings.reduceMotion });
+}
+
+/* ---------- closed tabs: Ctrl+Shift+T ---------- */
+const closedTabs = [];
+function rememberClosed(t) {
+  if (t.priv) return;
+  const u = tabUrl(t); if (!u || u === NEWTAB || /^about:/.test(u) || u.includes('error.html')) return;
+  closedTabs.push({ url: u, group: t.group, container: t.container });
+  if (closedTabs.length > 25) closedTabs.shift();
+}
+function reopenClosed() {
+  const c = closedTabs.pop(); if (!c) return send('toast', 'Keine geschlossenen Tabs');
+  createTab(c.url, true, activeId, false, { container: c.container, group: settings.groups[c.group] ? c.group : null });
+}
+
+/* ---------- local files: open dropped or chosen files ---------- */
+const OPEN_EXT = /\.(html?|mhtml|xhtml|svg|png|jpe?g|gif|webp|avif|bmp|ico|pdf|txt|json|xml|md|mp4|webm|mp3|wav|ogg)$/i;
+function openFiles(paths, offer = true) {
+  let first = true;
+  for (const p of (paths || []).slice(0, 20)) {
+    try {
+      if (typeof p !== 'string' || !path.isAbsolute(p) || !fs.statSync(p).isFile()) continue;
+      const id = createTab(pathToFileURL(p).toString(), first, activeId); first = false;
+      if (offer && /\.html?$/i.test(p) && !libraryHasPath(p)) send('library', { offer: { id, path: p, name: path.basename(p) } });
+    } catch {}
+  }
+}
+async function openFileDialog() {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: T('Webseiten, Bilder und PDFs'), extensions: ['html', 'htm', 'mhtml', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt'] }, { name: T('Alle Dateien'), extensions: ['*'] }] });
+  if (!r.canceled) openFiles(r.filePaths);
+}
+
+/* ---------- save page (Ctrl+S) and print (Ctrl+P) ---------- */
+const safeName = (s) => String(s || 'page').replace(/[\\/:*?"<>|#&'%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'page';
+async function savePageAs(id) {
+  const wc = tabs.get(id ?? activeId)?.view.webContents; if (!wc) return;
+  const url = wc.getURL();
+  if (internalOf(url) || /^app:/.test(url)) return send('toast', 'Diese Seite kann man nicht speichern');
+  let type = 'text/html'; try { type = await wc.executeJavaScript('document.contentType'); } catch {}
+  if (!/html/i.test(type)) return wc.downloadURL(url); // images, PDFs, videos: save the file itself
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(wc.getTitle()) + '.html'),
+    filters: [{ name: T('Webseite, komplett'), extensions: ['html'] }, { name: T('Webseite als eine Datei (MHTML)'), extensions: ['mhtml'] }] });
+  if (r.canceled || !r.filePath) return;
+  const kind = /\.mhtml?$/i.test(r.filePath) ? 'MHTML' : 'HTMLComplete';
+  try { await wc.savePage(r.filePath, kind); send('saved', { path: r.filePath }); } catch { send('toast', 'Speichern hat nicht geklappt'); }
+}
+function printPage(id) {
+  const wc = tabs.get(id ?? activeId)?.view.webContents; if (!wc || internalOf(wc.getURL())) return;
+  wc.print({ silent: false, printBackground: true }, () => {});
+}
+
+/* ---------- "My pages": HTML files kept inside the browser (sealed when the browser lock is on) ---------- */
+const LIBDIR = () => P('library');
+const libFile = (it) => path.join(LIBDIR(), it.id + (it.sealed ? '.sealed' : '.html'));
+function libRead(it, key = dataKey) {
+  const raw = fs.readFileSync(libFile(it));
+  return it.sealed ? open(key, JSON.parse(raw.toString('utf8'))) : raw;
+}
+function libWrite(it, buf) {
+  fs.mkdirSync(LIBDIR(), { recursive: true });
+  const old = libFile(it);
+  it.sealed = !!dataKey;
+  const data = dataKey ? JSON.stringify(seal(dataKey, buf)) : buf;
+  const tmp = libFile(it) + '.tmp'; fs.writeFileSync(tmp, data); fs.renameSync(tmp, libFile(it));
+  if (old !== libFile(it)) { try { fs.unlinkSync(old); } catch {} }
+}
+function libraryReseal(oldKey) {
+  for (const it of settings.library || []) { try { const buf = libRead(it, oldKey ?? dataKey); libWrite(it, buf); } catch (e) { console.error('reseal', it.id, e.message); } }
+}
+const libraryHasPath = (p) => (settings.library || []).some(x => x.src === p);
+const pubLibrary = () => (settings.library || []).map(({ id, name, size, time, src }) => ({ id, name, size, time, src: src ? path.basename(src) : '' }));
+function libAdd(p) {
+  try {
+    if (typeof p !== 'string' || !path.isAbsolute(p) || !/\.(html?|xhtml|svg|txt|md)$/i.test(p)) return { ok: false, err: 'type' };
+    const st = fs.statSync(p); if (!st.isFile() || st.size > 30 * 1024 * 1024) return { ok: false, err: 'size' };
+    const buf = fs.readFileSync(p);
+    const m = /<title[^>]*>([^<]{1,120})<\/title>/i.exec(buf.toString('utf8', 0, Math.min(buf.length, 65536)));
+    const it = { id: uid(), name: (m ? m[1].trim() : '') || path.basename(p).replace(/\.[^.]+$/, ''), ext: path.extname(p).toLowerCase(), size: st.size, time: Date.now(), src: p };
+    libWrite(it, buf);
+    settings.library = [it, ...(settings.library || [])]; persistSettings();
+    return { ok: true, item: it.id };
+  } catch (e) { return { ok: false, err: e.message }; }
+}
+function libMime(it) { return { '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' }[it.ext] || 'text/html; charset=utf-8'; }
+function libraryResponse(id) {
+  const it = (settings.library || []).find(x => x.id === id);
+  if (!it || appLocked) return new Response('not found', { status: 404 });
+  try {
+    // own origin app://library, no access to the browser API, no network for scripts of the file
+    return new Response(libRead(it), { headers: { 'content-type': libMime(it), 'content-security-policy': "default-src 'self' data: blob: 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; style-src * 'unsafe-inline'; font-src * data:; connect-src 'none'" } });
+  } catch { return new Response('error', { status: 500 }); }
+}
+async function libExport(id) {
+  const it = (settings.library || []).find(x => x.id === id); if (!it) return false;
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(it.name) + (it.ext || '.html')) });
+  if (r.canceled || !r.filePath) return false;
+  fs.writeFileSync(r.filePath, libRead(it)); return true;
+}
+
+/* ---------- shortcuts ---------- */
+function extraKey(input) {
+  if (input.type && input.type !== 'keyDown') return null;
+  const c = input.control || input.meta, sh = input.shift, k = String(input.key || '').toLowerCase();
+  if (c && sh && k === 'r') return 'hardreload';
+  if (c && sh && k === 't') return 'reopen';
+  if (c && sh && k === 'l') return 'lock';
+  if (c && sh && k === 'delete') return 'cleardata';
+  if (c && sh && k === 'i' || k === 'f12') return 'devtools';
+  if (c && !sh && k === 's') return 'save';
+  if (c && !sh && k === 'p') return 'print';
+  if (c && !sh && k === 'u') return 'source';
+  if (c && !sh && k === 'o') return 'open';
+  if (c && !sh && k === ',') return 'settingsTab';
+  if (c && !input.alt && /^[1-9]$/.test(k)) return 'tab' + k;
+  if (input.alt && k === 'home') return 'home';
+  if (k === 'f6') return 'addr';
+  return null;
+}
+function runAct(act, id = activeId) {
+  const wc = tabs.get(id)?.view.webContents;
+  switch (act) {
+    case 'hardreload': wc?.reloadIgnoringCache(); break;
+    case 'reopen': reopenClosed(); break;
+    case 'lock': if (lockExists()) lockApp(); else { openInternal('settings'); send('toast', 'Richte die Browser Sperre in den Einstellungen ein'); } break;
+    case 'cleardata': openInternal('settings'); break;
+    case 'settingsTab': openInternal('settings'); break;
+    case 'devtools': if (wc && !internalOf(wc.getURL())) wc.isDevToolsOpened() ? wc.closeDevTools() : wc.openDevTools({ mode: 'detach' }); break;
+    case 'save': savePageAs(id); break;
+    case 'print': printPage(id); break;
+    case 'source': { const u = wc?.getURL(); if (u && /^https?:/.test(u)) createTab('view-source:' + u, true, id); break; }
+    case 'open': openFileDialog(); break;
+    case 'home': wc?.loadURL(settings.homepage || NEWTAB); break;
+    case 'addr': win.webContents.focus(); send('shortcut', 'address'); break;
+    default: if (/^tab[1-9]$/.test(act)) { const o = orderedTabs(); const n = +act.slice(3); const tid = n === 9 ? o[o.length - 1] : o[n - 1]; if (tid != null) activateTab(tid); }
+  }
+}
+
+function setupFeature4Ipc() {
+  const isUI = (e) => win && e.sender === win.webContents;
+  const tabOf = (e) => [...tabs].find(([, x]) => x.view.webContents === e.sender);
+  ipcMain.on('page:link', (e, href) => { const t = tabOf(e); if (t && typeof href === 'string') t[1].lastLink = { href, time: Date.now() }; });
+  ipcMain.on('page:files', (e, paths, urls) => {
+    if (!/^app:\/\/newtab\/(newtab\.html)?(\?|#|$)/.test(e.senderFrame?.url || '')) return;
+    openFiles(paths);
+    for (const u of (urls || []).slice(0, 10)) if (/^https?:\/\//i.test(u)) createTab(u, true, activeId);
+  });
+  ipcMain.handle('feat4', async (e, a, arg) => {
+    if (!isUI(e)) return null;
+    switch (a) {
+      case 'act': runAct(arg); return true;
+      case 'shieldMenu': shieldMenu(); return true;
+      case 'popupOpen': { const t = tabs.get(arg.id); if (t && /^https?:/i.test(arg.url)) createTab(arg.url, true, arg.id, !!t.priv); return true; }
+      case 'popupAllow': { if (arg.site) { settings.popupAllow = [...new Set([...(settings.popupAllow || []), arg.site])]; persistSettings(); } return true; }
+      case 'internal': openInternal(arg); return true;
+      case 'openFiles': openFiles(arg); return true;
+      case 'openUrl': if (typeof arg === 'string' && /^(https?:|data:image\/)/i.test(arg)) createTab(arg, true, activeId); return true;
+      case 'library': return pubLibrary();
+      case 'libAdd': { const out = []; for (const p of [].concat(arg || []).slice(0, 50)) out.push(libAdd(p)); return { results: out, list: pubLibrary() }; }
+      case 'libOpen': if ((settings.library || []).some(x => x.id === arg)) createTab('app://library/' + arg, true, activeId); return true;
+      case 'libRename': { const it = (settings.library || []).find(x => x.id === arg.id); if (it && arg.name) { it.name = String(arg.name).slice(0, 120); persistSettings(); } return pubLibrary(); }
+      case 'libDel': { const ids = [].concat(arg); const del = (settings.library || []).filter(x => ids.includes(x.id)); settings.library = (settings.library || []).filter(x => !ids.includes(x.id)); persistSettings(); for (const it of del) { try { fs.unlinkSync(libFile(it)); } catch {} } return pubLibrary(); }
+      case 'libExport': return await libExport(arg);
+      case 'libFromTab': { const wc = tabs.get(arg ?? activeId)?.view.webContents; const u = wc?.getURL() || ''; if (/^file:/.test(u)) { const p = require('url').fileURLToPath(u); return libAdd(p); } return { ok: false, err: 'type' }; }
+    }
+    return null;
+  });
+}
+
+/* =====================================================================
+   BROWSER LOCK: own password, data sealed with a random data key.
+   lock.json keeps the data key wrapped twice (password, recovery code),
+   plus the lock options. Brute force lockout like the vault.
+   ===================================================================== */
+const LOCKF = () => P('lock.json');
+let appLocked = false, coldLocked = false;
+const lockExists = () => { try { return fs.statSync(LOCKF()).size > 0; } catch { return false; } };
+function readLock() { return JSON.parse(fs.readFileSync(LOCKF(), 'utf8')); }
+function writeLock(m) { const tmp = LOCKF() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(m)); fs.renameSync(tmp, LOCKF()); }
+function lockStatus() {
+  if (!lockExists()) return { enabled: false, locked: false };
+  let m = {}; try { m = readLock(); } catch {}
+  return { enabled: true, locked: appLocked, cold: coldLocked, idle: m.idle ?? 15, onSleep: m.onSleep !== false, lockedFor: lockoutLeft(m) };
+}
+function unwrapWith(m, secret, which) {
+  const box = which === 'rec' ? m.rwrap : m.wrap, salt = unb64(which === 'rec' ? m.rsalt : m.salt);
+  return open(kdf(secret, salt, m), box); // throws when wrong
+}
+function resaveAll() {
+  save('settings', settings); save('history', history.slice(0, 5000)); save('bookmarks', bookmarks);
+  save('stats', stats); save('downloads', downloadsList.slice(0, 300)); save('notes', notes);
+  try { if (fs.existsSync(P('session-cookies.dat'))) { const sc = readStoreRaw('session-cookies'); if (sc) save('session-cookies', sc); } } catch {}
+  libraryReseal();
+}
+function readStoreRaw(name) { try { return readStore(name); } catch { return null; } }
+function lockSetup(pw) {
+  if (lockExists()) return { ok: false, err: 'exists' };
+  if (String(pw || '').length < 6) return { ok: false, err: 'short' };
+  // read the session cookie store with the old (no) key before switching keys
+  const sc = readStoreRaw('session-cookies');
+  const key = crypto.randomBytes(32), salt = crypto.randomBytes(16), rsalt = crypto.randomBytes(16), code = newRecoveryCode();
+  writeLock({ v: 1, N: KDF.N, r: KDF.r, p: KDF.p, salt: b64(salt), wrap: seal(kdf(pw, salt), key), rsalt: b64(rsalt), rwrap: seal(kdf(normCode(code), rsalt), key), idle: 15, onSleep: true });
+  const old = dataKey; dataKey = key;
+  if (sc) save('session-cookies', sc);
+  libraryReseal(old);
+  resaveAll();
+  return { ok: true, code };
+}
+function lockApp() {
+  if (!lockExists() || appLocked || !win) return;
+  appLocked = true;
+  hidePop(); if (peek) closePeek();
+  if (vaultKey) lockVault();
+  placeViews();
+  send('applock', lockStatus());
+}
+function finishColdStart() {
+  coldLocked = false; dataReady = true;
+  loadAll(); I18N.setLang(settings.lang);
+  restoreSessionCookies(); applyAutostart();
+  if (focusActive()) startFocus(Math.ceil((settings.focus.until - Date.now()) / 60000));
+  win.setBackgroundColor(winBg());
+  win.webContents.reload(); // the UI starts again with the real data and restores the tabs
+}
+function lockUnlock(secret, which = 'pw') {
+  if (!lockExists()) return { ok: true };
+  const m = readLock();
+  const left = lockoutLeft(m); if (left) return { ok: false, wait: left };
+  let key;
+  try { key = unwrapWith(m, which === 'rec' ? normCode(secret) : secret, which); }
+  catch { m.fails = (m.fails || 0) + 1; if (m.fails >= 5) m.lockUntil = Date.now() + Math.min(30000 * 2 ** (m.fails - 5), 30 * 60 * 1000); writeLock(m); return { ok: false, wait: lockoutLeft(m), fails: m.fails }; }
+  if (m.fails) { m.fails = 0; m.lockUntil = 0; writeLock(m); }
+  if (dataKey && !dataKey.equals(key)) return { ok: false };
+  dataKey = key;
+  appLocked = false;
+  if (coldLocked) { finishColdStart(); return { ok: true, cold: true }; }
+  applyLayout(true); send('applock', lockStatus());
+  if (activeId != null) tabs.get(activeId)?.view.webContents.focus();
+  return { ok: true };
+}
+function lockChange(oldPw, newPw, byRecovery) {
+  if (String(newPw || '').length < 6) return { ok: false, err: 'short' };
+  const m = readLock();
+  if (!byRecovery) { try { unwrapWith(m, oldPw, 'pw'); } catch { return { ok: false, err: 'wrong' }; } }
+  if (!dataKey) return { ok: false };
+  const salt = crypto.randomBytes(16);
+  m.salt = b64(salt); m.wrap = seal(kdf(newPw, salt), dataKey); m.fails = 0; m.lockUntil = 0;
+  writeLock(m); return { ok: true };
+}
+function lockRemove(pw) {
+  const m = readLock();
+  try { unwrapWith(m, pw, 'pw'); } catch { return { ok: false, err: 'wrong' }; }
+  const sc = readStoreRaw('session-cookies');
+  const old = dataKey; dataKey = null;
+  if (sc) save('session-cookies', sc);
+  libraryReseal(old);
+  resaveAll();
+  try { fs.unlinkSync(LOCKF()); } catch {}
+  if (old) old.fill(0);
+  return { ok: true };
+}
+// while locked only these UI channels work, everything else is ignored
+const LOCK_OK = new Set(['init', 'ui:ready', 'win', 'win:drag', 'layout', 'applock']);
+{
+  const h0 = ipcMain.handle.bind(ipcMain), o0 = ipcMain.on.bind(ipcMain);
+  ipcMain.handle = (ch, fn) => h0(ch, (e, ...a) => (appLocked && !LOCK_OK.has(ch) ? null : fn(e, ...a)));
+  ipcMain.on = (ch, fn) => o0(ch, (e, ...a) => { if (!(appLocked && !LOCK_OK.has(ch))) fn(e, ...a); });
+}
+function setupLockIpc() {
+  const isUI = (e) => win && e.sender === win.webContents;
+  ipcMain.handle('applock', (e, a, arg) => {
+    if (!isUI(e)) return null;
+    switch (a) {
+      case 'status': return lockStatus();
+      case 'unlock': return lockUnlock(arg, 'pw');
+      case 'recover': {
+        const r = lockUnlock(arg && arg.code, 'rec');
+        if (r.ok && arg.pw) { const c = lockChange(null, arg.pw, true); if (!c.ok) return Object.assign(r, { pwErr: c.err }); }
+        return r;
+      }
+      case 'lock': lockApp(); return lockStatus();
+    }
+    if (appLocked) return null; // changing anything needs an unlocked browser
+    switch (a) {
+      case 'setup': return lockSetup(arg);
+      case 'change': return lockChange(arg.old, arg.pw);
+      case 'remove': return lockRemove(arg);
+      case 'newCode': {
+        const m = readLock(); try { unwrapWith(m, arg, 'pw'); } catch { return { ok: false, err: 'wrong' }; }
+        const code = newRecoveryCode(), rsalt = crypto.randomBytes(16);
+        m.rsalt = b64(rsalt); m.rwrap = seal(kdf(normCode(code), rsalt), dataKey); writeLock(m); return { ok: true, code };
+      }
+      case 'config': {
+        const m = readLock();
+        if (arg.idle != null) m.idle = [0, 5, 15, 30, 60].includes(+arg.idle) ? +arg.idle : 15;
+        if (arg.onSleep != null) m.onSleep = !!arg.onSleep;
+        writeLock(m); return lockStatus();
+      }
+    }
+    return null;
+  });
+  // lock after inactivity (no mouse or keyboard input on the whole PC)
+  setInterval(() => {
+    if (appLocked || !lockExists()) return;
+    let m; try { m = readLock(); } catch { return; }
+    if (m.idle > 0 && powerMonitor.getSystemIdleTime() >= m.idle * 60) lockApp();
+  }, 15000);
+  const sleepLock = () => { if (!lockExists()) return; try { if (readLock().onSleep !== false) lockApp(); } catch {} };
+  powerMonitor.on('lock-screen', sleepLock);
+  powerMonitor.on('suspend', sleepLock);
+}
+
 /* ---------- app lifecycle ---------- */
 app.on('second-instance', (e, argv) => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
+  if (appLocked) return;
   const u = argv.slice(1).find(a => /^https?:\/\//i.test(a)) || argv.slice(1).find(a => /\.html?$/i.test(a) && fs.existsSync(a));
   if (u) createTab(/^https?:/i.test(u) ? u : pathToFileURL(u).toString());
 });
 
 app.whenReady().then(() => {
-  loadAll();
+  coldLocked = appLocked = lockExists();
+  dataReady = !coldLocked;
+  loadAll(coldLocked);
   I18N.setLang(settings.lang);
   protocol.handle('app', appProtocol);
   setupSession(session.defaultSession);
-  restoreSessionCookies();
-  applyAutostart();
+  if (!coldLocked) { restoreSessionCookies(); applyAutostart(); }
   powerMonitor.on('lock-screen', () => { if (settings.lockOnSleep && vaultKey) lockVault(); });
   powerMonitor.on('suspend', () => { if (settings.lockOnSleep && vaultKey) lockVault(); });
   Menu.setApplicationMenu(null);
@@ -1938,6 +2370,8 @@ app.whenReady().then(() => {
   setupFeatureIpc();
   setupFeature2Ipc();
   setupFeature3Ipc();
+  setupLockIpc();
+  setupFeature4Ipc();
   initDownloads();
   createWindow();
   initAdblock();
@@ -1946,7 +2380,7 @@ app.whenReady().then(() => {
   setInterval(runWatches, 5 * 60000); setTimeout(runWatches, 30000);
   setInterval(() => { if (statsDirty) saveStats(); }, 5 * 60000);
   setTimeout(() => checkForUpdate(false), 15000);
-  if (focusActive()) startFocus(Math.ceil((settings.focus.until - Date.now()) / 60000));
+  if (!coldLocked && focusActive()) startFocus(Math.ceil((settings.focus.until - Date.now()) / 60000));
   setInterval(() => { if (activeId != null && tabs.get(activeId)) send('blocked', { total: stats.blocked, tab: tabs.get(activeId).blocked }); }, 4000);
   // put tabs to sleep that were not used for 20 minutes (frees their memory, reloads on click)
   setInterval(() => {

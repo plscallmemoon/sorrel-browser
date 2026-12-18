@@ -53,6 +53,14 @@
 * **Password generator** with length and character options, also by right clicking a password field
 * **Reverse image search**: right click an image and search it with Google Lens, Bing, TinEye or Yandex
 * **Download sorter**: images, videos, music, documents, archives and programs land in their own subfolders
+* **Browser lock**: its own password, asked at start, after inactivity and when Windows locks. History, bookmarks, notes, settings and *My pages* are then encrypted with it, with a recovery code if you forget it
+* **Popup blocker** against ad tabs that open when you click anywhere, and an optional **strict mode** like uBlock's hard mode (blocks all third party scripts and frames, can be turned off per site by right clicking the shield)
+* **Settings, history, downloads and all other panels** open on the side or as their own tab (button next to close, or Ctrl+,)
+* **Drag and drop**: drop images, files or links on the + button or the tab strip to open them
+* **My pages**: drop HTML files from your PC into the browser and keep them there, open them any time
+* **Chrome shortcuts**: Ctrl+S save page, Ctrl+P print, Ctrl+O open file, Ctrl+U source, Ctrl+Shift+T reopen closed tab, Ctrl+1 to 9 switch tabs, F12 developer tools, Ctrl+Shift+R hard reload
+* **Liquid scrollbar** with a little delay and jiggle physics, also on websites
+* When maximised, the very top screen edge still hits the tabs and window buttons
 * **Installer** with registration as default browser, optional **update check** against GitHub releases
 * Lots of small interruptible animations (tab indicator, morphing icons, hold to confirm, number counters …)
 
@@ -139,6 +147,14 @@ All strings live in [`ui/i18n.js`](ui/i18n.js) (copied to `pages/i18n.js`). To a
 | Ctrl+H / Ctrl+J | History / downloads |
 | Alt+← / Alt+→ | Back / forward |
 | F11 | Fullscreen |
+| Ctrl+S / Ctrl+P / Ctrl+O | Save page / print / open a file |
+| Ctrl+U / F12 | Page source / developer tools |
+| Ctrl+Shift+T | Reopen closed tab |
+| Ctrl+1 … Ctrl+8 / Ctrl+9 | Go to tab 1 to 8 / last tab |
+| Ctrl+Shift+R | Reload without cache |
+| Ctrl+, | Settings as a tab |
+| Ctrl+Shift+L | Lock the browser |
+| Esc | Stop loading |
 
 ## Project layout
 
@@ -165,7 +181,7 @@ Third party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 
 Sorrel ist ein kleiner Desktop Browser für Windows mit eingebautem Werbeblocker, verschlüsseltem Passwort Tresor und frei wählbaren Farben. Die Oberfläche startet auf Englisch und kann in den Einstellungen auf Deutsch, Spanisch, Französisch, Chinesisch oder Japanisch umgestellt werden.
 
-**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Lautstärke pro Tab, Video Tempo überall, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links, Tab Archiv, Tab Vorschau beim Hovern, Hinweis bei doppelten Tabs, QR Code fürs Handy, Farbpipette, Passwort Generator, Bild rückwärts suchen, automatisch sortierte Downloads, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
+**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Lautstärke pro Tab, Video Tempo überall, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links, Tab Archiv, Tab Vorschau beim Hovern, Hinweis bei doppelten Tabs, QR Code fürs Handy, Farbpipette, Passwort Generator, Bild rückwärts suchen, automatisch sortierte Downloads, Browser Sperre mit eigenem Passwort und verschlüsselten Daten, Popup Blocker und strenger Modus wie uBlock, Einstellungen und Verlauf auch als eigener Tab, Drag and Drop aufs Plus, Meine Seiten für eigene HTML Dateien, Chrome Tastenkürzel, flüssige Scrollleiste, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
 
 **Datenschutz:** Keine Telemetrie, keine Konten. Verlauf, Lesezeichen und Einstellungen werden lokal mit Windows DPAPI verschlüsselt. Der Tresor ist mit deinem Master Passwort verschlüsselt und kann ohne dieses Passwort nicht wiederhergestellt werden.
 

@@ -68,3 +68,4 @@ body.reduce *, body.reduce *::before, body.reduce *::after { animation-duration:
 body.reduce #spot { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 @media (max-width: 640px) { #dials { grid-template-columns: repeat(2, 1fr); } }
+html.dropping body { box-shadow: inset 0 0 0 3px var(--accent); transition: box-shadow .2s; }

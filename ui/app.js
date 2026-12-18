@@ -148,6 +148,7 @@ for (const b of $$('.mag')) {
 
 /* ---------- elastic overscroll ---------- */
 function elastic(scroller) {
+  liquidBar(scroller);
   let off = 0, t = null;
   scroller.addEventListener('wheel', (e) => {
     const inner = scroller.firstElementChild; if (!inner) return;
@@ -306,9 +307,11 @@ function renderTab(t) {
   if (t.priv && !el.querySelector('.pmask')) el.querySelector('.ti').insertBefore(h('span', { class: 'pmask', title: T('Privater Tab'), html: ICON.mask }), el.querySelector('.tt'));
   const fav = el.querySelector('.fav');
   const cur = fav.querySelector('img, svg:not(.x)');
-  if (isNewtab(t.url)) { if (!fav.querySelector('.own')) { cur && cur.remove(); fav.prepend(h('img', { src: 'logo.png', class: 'own' })); } }
-  else if (t.favicon) { if (!cur || cur.getAttribute('src') !== t.favicon) { cur && cur.remove(); fav.prepend(favImg(t.favicon)); } }
+  if (t.internal) { if (!fav.querySelector('.intl') || fav.querySelector('.intl').dataset.p !== t.internal) { fav.querySelectorAll('img, svg:not(.x), .intl').forEach(x => x.remove()); fav.prepend(h('span', { class: 'intl', 'data-p': t.internal, html: PANEL_ICON(t.internal) })); } }
+  else if (isNewtab(t.url)) { fav.querySelectorAll('.intl').forEach(x => x.remove()); if (!fav.querySelector('.own')) { cur && cur.remove(); fav.prepend(h('img', { src: 'logo.png', class: 'own' })); } }
+  else if (t.favicon) { fav.querySelectorAll('.intl').forEach(x => x.remove()); if (!cur || cur.getAttribute('src') !== t.favicon) { cur && cur.remove(); fav.prepend(favImg(t.favicon)); } }
   else if (cur && cur.classList.contains('own')) cur.remove();
+  if (!t.internal) fav.querySelectorAll('.intl').forEach(x => x.remove());
   fav.querySelector('.dot').style.display = fav.querySelector('img,svg') ? 'none' : '';
 }
 
@@ -399,6 +402,7 @@ function setProgress(p, loading) {
 }
 
 function applyActive(t, extra = {}) {
+  syncInternal(t);
   body.classList.toggle('loading', !!t.loading);
   $('#back').disabled = !t.canBack; $('#forward').disabled = !t.canForward;
   if (!(document.hasFocus() && document.activeElement === addr)) setAddr(t.url);
@@ -423,6 +427,7 @@ const hasPwField = () => false;
 function setAddr(u) {
   if (isNewtab(u)) addr.value = '';
   else if (u.startsWith('app://newtab/error.html') || u.startsWith('app://newtab/focus.html')) addr.value = decodeURIComponent((u.split('u=')[1] || '').split('&')[0]);
+  else if (/^app:\/\/newtab\/panel\.html\?p=/.test(u)) addr.value = (S.brand ? S.brand.id || S.brand.name.toLowerCase() : 'browser') + '://' + u.split('p=')[1];
   else if (u.startsWith('app://newtab/reader.html')) addr.value = decodeURIComponent(u.split('#')[1] || '');
   else addr.value = u;
 }
@@ -466,6 +471,7 @@ $('#star').onclick = async () => {
   if (S.panel === 'bookmarks') renderBookmarks(r.list);
 };
 $('#keyBtn').onclick = () => openPanel('vault');
+$('#shield').addEventListener('contextmenu', (e) => { e.preventDefault(); window.api.feat4('shieldMenu'); });
 $('#shield').onclick = async () => {
   const on = body.classList.contains('adoff');
   const s = await window.api.settings('adblock', on); S.settings = s;
@@ -513,6 +519,7 @@ function switchTheme(e) {
 
 /* shortcuts in the UI */
 function shortcut(act) {
+  if (body.classList.contains('locked')) return;
   const order = S.order;
   switch (act) {
     case 'newtab': window.api.tab('new'); break;
@@ -539,6 +546,8 @@ function shortcut(act) {
   }
 }
 document.addEventListener('keydown', (e) => {
+  if (body.classList.contains('locked')) return;
+  { const xk = uiExtraKey(e); if (xk) { e.preventDefault(); if (xk === 'addr') addr.focus(); else window.api.feat4('act', xk); return; } }
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   let a = null;
   if (c && e.shiftKey && k === 'f') a = 'searchtabs'; else if (c && k === 'f') a = 'find'; else if (e.altKey && k === 'r') a = 'reader'; else if (c && (k === '+' || k === '=')) { e.preventDefault(); return window.api.tab('zoom', S.active, 1); } else if (c && k === '-') { e.preventDefault(); return window.api.tab('zoom', S.active, -1); } else if (c && k === '0') { e.preventDefault(); return window.api.tab('zoom', S.active, 0); } else if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
@@ -546,18 +555,19 @@ document.addEventListener('keydown', (e) => {
   else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
   else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
   else if (k === 'escape' && body.classList.contains('winfull') && !S.panel) { window.api.win('full'); return; }
-  else if (k === 'escape' && S.panel && document.activeElement !== addr) { closePanel(); return; }
+  else if (k === 'escape' && S.panel && document.activeElement !== addr && !body.classList.contains('fullpanel')) { closePanel(); return; }
   if (a) { e.preventDefault(); shortcut(a); }
 });
 
 /* =====================================================================
    SIDE PANEL
    ===================================================================== */
-const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'watch', 'settings', 'tabsearch', 'pwgen'];
+const PANES = ['bookmarks', 'history', 'downloads', 'library', 'vault', 'notes', 'stats', 'watch', 'settings', 'tabsearch', 'pwgen'];
 const panes = {};
 for (const p of PANES) { panes[p] = h('div', { class: 'pane hidden', 'data-p': p }); $('#panes').append(panes[p]); }
-for (const b of $$('#seg button')) b.onclick = () => openPanel(b.dataset.p);
+for (const b of $$('#seg button')) b.onclick = () => body.classList.contains('fullpanel') ? window.api.tab('go', S.active, 'app://newtab/panel.html?p=' + b.dataset.p) : openPanel(b.dataset.p);
 $('#panelClose').onclick = () => closePanel();
+$('#panelTab').onclick = () => { const p = S.panel; if (!p || p === 'tabsearch') return; closePanel(); window.api.feat4('internal', p); };
 
 function moveSeg() {
   const b = $(`#seg button[data-p="${S.panel}"]`); const ind = $('#seg .seg-ind'); if (!b) return;
@@ -593,6 +603,7 @@ function openPanel(name) {
   if (name === 'tabsearch') renderTabSearch();
   if (name === 'stats') renderStats();
   if (name === 'pwgen') renderPwGen();
+  if (name === 'library') renderLibrary();
 }
 function closePanel() {
   S.panel = null; body.classList.remove('panel-open'); syncLayout(); moveSeg(); clearSelection();
@@ -1206,6 +1217,8 @@ async function renderSettings() {
   };
   const c3 = card('shield', T('Adblocker'), h('div', { class: 'srow' }, h('p', {}, T('Blockt Werbung und Tracker mit den Ghostery Filterlisten. Werden alle paar Tage automatisch aktualisiert.')), adT),
     tog('cookieBanners', T('Cookie Banner ausblenden'), T('Blendet die meisten Cookie Hinweise und andere Störer automatisch aus.')),
+    tog('popupBlock', T('Popups blockieren'), T('Neue Fenster öffnen sich nur noch, wenn du wirklich auf einen Link klickst. Werbe Tabs beim Klicken irgendwo auf der Seite werden geblockt.')),
+    tog('strictBlock', T('Strenger Modus'), T('Blockt alle Skripte und Frames von fremden Seiten, wie der harte Modus von uBlock. Sehr gründlich, aber manche Seiten gehen dann kaputt. Rechtsklick aufs Schild schaltet ihn pro Seite aus.')),
     h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Insgesamt geblockt')), h('span', { class: 'odo', id: 'odoTotal', style: 'color:var(--accent)' })));
   const PRESETS = ['#F5B5C5', '#A7C7E7', '#8FB996', '#C9B6F2', '#F7C98B', '#F49C8B', '#8ED1C6', '#E6E6E6'];
   const hexv = h('span', { class: 'hexval' }, s.accent.toUpperCase());
@@ -1308,11 +1321,13 @@ async function renderSettings() {
   const c16 = card('folder', T('Tabs & Downloads'),
     tog('tabPreview', T('Tab Vorschau'), T('Zeigt ein kleines Bild der Seite, wenn du mit der Maus über einen Tab gehst.'), () => S.tabs.forEach(renderTab)),
     tog('dupWarn', T('Doppelte Tabs melden'), T('Sagt Bescheid, wenn eine Seite schon in einem anderen Tab offen ist.')),
+    tog('liquidScroll', T('Flüssige Scrollleiste'), T('Eigene Scrollleiste mit leichter Verzögerung und Wackel Physik, auch auf Webseiten. Gilt für neu geladene Seiten.')),
     tog('sortDownloads', T('Downloads sortieren'), T('Legt Bilder, Videos, Musik, Dokumente, Archive und Programme automatisch in eigene Unterordner.')));
   const c5 = card('key', T('Daten & Sicherheit'),
     h('p', {}, T('Verlauf, Lesezeichen und Einstellungen sind auf deinem PC mit Windows Verschlüsselung (DPAPI) an dein Konto gebunden. Passwörter liegen extra im Tresor mit Master Passwort.')),
     holdButton(T('Alle Browserdaten löschen (halten)'), async () => { await window.api.settings('clearAll'); toast(T('Verlauf, Cookies und Cache gelöscht')); }));
-  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c13, c14, c9, c10, c11, c3, c12, c16, c15, c8, c5,
+  const cLock = lockCard();
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c13, c14, c9, cLock, c10, c11, c3, c12, c16, c15, c8, c5,
     h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} ${s.version || ''}${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Einstellungen'))), sc);
   elastic(sc);
@@ -1622,7 +1637,7 @@ api.on('fullscreen', () => {});
 
 (async () => {
   const init = await api.init();
-  S.settings = init.settings; S.brand = init.brand; S.focus = init.settings.focus; S.blockedTotal = init.blocked; S.downloads = init.downloads || [];
+  S.settings = init.settings; S.brand = init.brand; S.applock = init.applock || S.applock; S.focus = init.settings.focus; S.blockedTotal = init.blocked; S.downloads = init.downloads || [];
   document.title = S.brand.name; $('.brand').title = S.brand.name;
   body.classList.remove('dark', 'light'); body.classList.add(init.settings.theme === 'light' ? 'light' : 'dark');
   I18N.setLang(S.settings.lang || 'en');
@@ -1632,6 +1647,7 @@ api.on('fullscreen', () => {});
   body.classList.toggle('maxed', !!init.maximized);
   setOdo($('#odo'), 0);
   fitStrip();
+  showLock(S.applock);
   api.ready();
 })();
 window.addEventListener('blur', () => { if (document.activeElement === addr) addr.blur(); });
@@ -1713,4 +1729,346 @@ async function renderPwGen() {
     colorCard)));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Werkzeuge'))), sc);
   paint(); elastic(sc); stagger($$('.scard', p));
+}
+
+/* =====================================================================
+   BROWSER LOCK (UI): lock screen with the big logo, settings card
+   ===================================================================== */
+S.applock = { enabled: false, locked: false };
+let lockEl = null, lockTick = 0;
+function fmtWait(ms) { const s = Math.ceil(ms / 1000); return s >= 60 ? T('{0} min', Math.ceil(s / 60)) : s + ' s'; }
+function showLock(st) {
+  S.applock = st || S.applock;
+  body.classList.toggle('lockon', !!S.applock.enabled);
+  if (!S.applock.locked) {
+    if (lockEl) { const el = lockEl; lockEl = null; el.classList.add('out'); body.classList.remove('locked'); setTimeout(() => el.remove(), 380); }
+    return;
+  }
+  body.classList.add('locked');
+  if (S.findOpen) closeFind();
+  if (lockEl) return;
+  const pw = h('input', { class: 'field', type: 'password', placeholder: T('Browser Passwort'), autocomplete: 'off' });
+  const msg = h('p', { class: 'lmsg' }, '');
+  const go = h('button', { class: 'lgo press', title: T('Entsperren'), html: '<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>' });
+  const eye = h('button', { class: 'leye press', title: T('Anzeigen'), html: ICON.eye, onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; pw.focus(); } });
+  const wait = (ms) => {
+    clearInterval(lockTick); const until = Date.now() + ms; pw.disabled = go.disabled = true;
+    const step = () => { const l = until - Date.now(); if (l <= 0) { clearInterval(lockTick); pw.disabled = go.disabled = false; msg.textContent = ''; pw.focus(); } else msg.textContent = T('Zu viele Versuche. Warte {0}.', fmtWait(l)); };
+    step(); lockTick = setInterval(step, 1000);
+  };
+  const tryUnlock = async () => {
+    if (!pw.value) return bad(pw);
+    go.classList.add('busy');
+    const r = await window.api.applock('unlock', pw.value);
+    go.classList.remove('busy');
+    if (r && r.ok) { pw.value = ''; if (!r.cold) showLock(Object.assign({}, S.applock, { locked: false })); return; }
+    pw.select(); bad(pw);
+    if (r && r.wait) wait(r.wait); else msg.textContent = T('Falsches Passwort');
+  };
+  go.onclick = tryUnlock;
+  pw.addEventListener('keydown', e => { if (e.key === 'Enter') tryUnlock(); });
+  // recovery: code + new password
+  const code = h('input', { class: 'field', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX', autocomplete: 'off', spellcheck: false });
+  const npw = h('input', { class: 'field', type: 'password', placeholder: T('Neues Passwort (mind. 6 Zeichen)') });
+  const recBtn = h('button', { class: 'btn primary', onclick: async () => {
+    if (!code.value.trim()) return bad(code);
+    if (npw.value.length < 6) return bad(npw);
+    const r = await window.api.applock('recover', { code: code.value, pw: npw.value });
+    if (r && r.ok) { toast(T('Neues Passwort gesetzt')); if (!r.cold) showLock(Object.assign({}, S.applock, { locked: false })); return; }
+    bad(code); if (r && r.wait) wait(r.wait); else msg.textContent = T('Code stimmt nicht');
+  } }, T('Zurücksetzen und entsperren'));
+  const recBox = h('div', { class: 'lrec' }, h('p', {}, T('Gib deinen Wiederherstellungscode ein und wähle ein neues Passwort.')), code, npw, recBtn);
+  const forgot = h('button', { class: 'lforgot', onclick: () => { const on = lockEl.classList.toggle('rec'); forgot.textContent = on ? T('Zurück zum Passwort') : T('Passwort vergessen?'); (on ? code : pw).focus(); } }, T('Passwort vergessen?'));
+  const wb = (w, ic, tt) => h('button', { class: 'wb' + (w === 'close' ? ' close' : ''), title: tt, html: ic, onclick: () => window.api.win(w) });
+  lockEl = h('div', { id: 'applock' },
+    h('div', { class: 'lbar' }, h('div', { class: 'drag-fill' }), h('div', { class: 'winbtns' },
+      wb('min', '<svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>', T('Minimieren')),
+      wb('max', '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>', T('Maximieren')),
+      wb('close', ICON.x, T('Schließen')))),
+    h('div', { class: 'lcenter' },
+      h('div', { class: 'llogo' }, h('i', { class: 'lring' }), h('i', { class: 'lring r2' }), h('img', { src: 'logo.png', alt: '' })),
+      h('h2', {}, S.brand ? S.brand.name : ''),
+      h('p', { class: 'lsub' }, h('span', { html: ICON.lock }), T('Gesperrt')),
+      h('div', { class: 'lform' }, h('div', { class: 'lfield' }, pw, eye), go),
+      recBox, msg, forgot));
+  document.body.append(lockEl);
+  if (S.applock.lockedFor) wait(S.applock.lockedFor);
+  setTimeout(() => pw.focus(), 60);
+}
+window.api.on('applock', showLock);
+$('#lockBtn').onclick = () => window.api.applock('lock');
+
+function lockCard() {
+  const st = S.applock;
+  const card = (icon, title, ...kids) => h('div', { class: 'scard' }, h('h4', { html: ICON[icon] }, title), ...kids);
+  const rerender = async () => { S.applock = await window.api.applock('status'); body.classList.toggle('lockon', !!S.applock.enabled); renderSettings(); };
+  const codeView = (c, done) => {
+    const box = h('div', {}, h('p', {}, T('Dein Wiederherstellungscode. Schreib ihn auf oder speicher ihn sicher. Er wird nur dieses eine Mal angezeigt. Ohne Passwort und ohne Code sind deine Daten weg.')),
+      h('div', { class: 'reccode' }, c),
+      h('div', { class: 'gen' }, h('button', { class: 'btn', onclick: (e) => { navigator.clipboard.writeText(c); burst(e.currentTarget, 10); toast(T('Code kopiert')); } }, ico('copy'), T('Kopieren')),
+        h('button', { class: 'btn primary', style: 'flex:1', onclick: done }, T('Fertig'))));
+    return box;
+  };
+  if (!st.enabled) {
+    const a = h('input', { class: 'field', type: 'password', placeholder: T('Browser Passwort (mind. 6 Zeichen)') });
+    const b = h('input', { class: 'field', type: 'password', placeholder: T('Passwort wiederholen') });
+    const holder = h('div', {}, a, b, h('button', { class: 'btn primary', style: 'width:100%', onclick: async (e) => {
+      if (a.value.length < 6) return bad(a);
+      if (a.value !== b.value) return bad(b);
+      const r = await window.api.applock('setup', a.value);
+      if (!r || !r.ok) return bad(a);
+      burst(e.currentTarget, 18);
+      holder.replaceWith(codeView(r.code, rerender));
+    } }, ico('lock'), T('Sperre einrichten')));
+    return card('lock', T('Browser Sperre'),
+      h('p', {}, T('Schützt den ganzen Browser mit einem eigenen Passwort. Verlauf, Lesezeichen, Notizen, Sitzungen und Einstellungen werden damit zusätzlich verschlüsselt. Der Tresor behält sein eigenes Passwort.')),
+      holder);
+  }
+  const idle = segs([['0', T('Nie')], ['5', '5 min'], ['15', '15 min'], ['30', '30 min'], ['60', '60 min']], String(st.idle ?? 15), async v => { S.applock = await window.api.applock('config', { idle: +v }); });
+  const sleepT = h('button', { class: 'toggle' + (st.onSleep ? ' on' : ''), onclick: async () => { const on = !sleepT.classList.contains('on'); sleepT.classList.toggle('on', on); S.applock = await window.api.applock('config', { onSleep: on }); } });
+  const sub = h('div', {});
+  const form = (fields, label, run) => {
+    sub.innerHTML = '';
+    sub.append(...fields, h('div', { class: 'gen' }, h('button', { class: 'btn ghost', onclick: () => { sub.innerHTML = ''; } }, T('Abbrechen')), h('button', { class: 'btn primary', style: 'flex:1', onclick: run }, label)));
+    fields[0].focus();
+  };
+  const pwIn = (ph) => h('input', { class: 'field', type: 'password', placeholder: ph });
+  return card('lock', T('Browser Sperre'),
+    h('p', {}, T('Aktiv. Der Browser fragt beim Start nach dem Passwort und deine Daten sind damit verschlüsselt.')),
+    h('button', { class: 'btn primary', style: 'width:100%', onclick: () => window.api.applock('lock') }, ico('lock'), T('Jetzt sperren (Strg+Umschalt+L)')),
+    h('div', {}, h('div', {}, T('Sperren nach Inaktivität'))), idle,
+    h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Sperren, wenn Windows sperrt')), h('p', {}, T('Auch beim Schlafmodus.'))), sleepT),
+    h('div', { class: 'gen' },
+      h('button', { class: 'btn', style: 'flex:1', onclick: () => { const o = pwIn(T('Altes Passwort')), n = pwIn(T('Neues Passwort (mind. 6 Zeichen)')); form([o, n], T('Ändern'), async () => { if (n.value.length < 6) return bad(n); const r = await window.api.applock('change', { old: o.value, pw: n.value }); if (!r || !r.ok) return bad(o); toast(T('Passwort geändert')); sub.innerHTML = ''; }); } }, ico('key'), T('Passwort ändern')),
+      h('button', { class: 'btn', style: 'flex:1', onclick: () => { const o = pwIn(T('Passwort')); form([o], T('Neuen Code erstellen'), async () => { const r = await window.api.applock('newCode', o.value); if (!r || !r.ok) return bad(o); sub.innerHTML = ''; sub.append(codeView(r.code, () => { sub.innerHTML = ''; })); }); } }, h('span', { html: ICON.shieldlock, style: 'display:grid' }), T('Neuer Code'))),
+    sub,
+    holdButton(T('Sperre entfernen (halten)'), () => { const o = pwIn(T('Passwort zum Entfernen')); form([o], T('Entfernen'), async () => { const r = await window.api.applock('remove', o.value); if (!r || !r.ok) return bad(o); toast(T('Browser Sperre entfernt')); rerender(); }); }));
+}
+
+/* =====================================================================
+   FEATURES 4 (UI): shortcuts, panels as tabs, drag and drop, popups, My pages
+   ===================================================================== */
+function uiExtraKey(e) {
+  const c = e.ctrlKey || e.metaKey, sh = e.shiftKey, k = e.key.toLowerCase();
+  if (c && sh && k === 'r') return 'hardreload';
+  if (c && sh && k === 't') return 'reopen';
+  if (c && sh && k === 'l') return 'lock';
+  if (c && sh && k === 'delete') return 'cleardata';
+  if ((c && sh && k === 'i') || k === 'f12') return 'devtools';
+  if (c && !sh && k === 's') return 'save';
+  if (c && !sh && k === 'p') return 'print';
+  if (c && !sh && k === 'u') return 'source';
+  if (c && !sh && k === 'o') return 'open';
+  if (c && !sh && k === ',') return 'settingsTab';
+  if (c && !e.altKey && /^[1-9]$/.test(k)) return 'tab' + k;
+  if (e.altKey && k === 'home') return 'home';
+  if (k === 'f6') return 'addr';
+  return null;
+}
+
+/* ---------- panels as their own tab ---------- */
+S.sideBefore = null;
+function syncInternal(t) {
+  const p = t && t.internal;
+  if (p) {
+    if (!body.classList.contains('fullpanel')) { S.sideBefore = body.classList.contains('panel-open') ? S.panel : null; body.classList.add('fullpanel'); }
+    if (S.panel !== p || !body.classList.contains('panel-open')) openPanel(p);
+  } else if (body.classList.contains('fullpanel')) {
+    body.classList.remove('fullpanel');
+    const back = S.sideBefore; S.sideBefore = null;
+    if (back) openPanel(back); else closePanel();
+  }
+}
+const PANEL_ICON = (p) => { const b = $(`#seg button[data-p="${p}"] svg`); return b ? b.outerHTML : ICON.home; };
+
+/* ---------- drag files, images or links onto the + button or the tab strip ---------- */
+function dropData(e) {
+  const dt = e.dataTransfer; if (!dt) return null;
+  const paths = [...(dt.files || [])].map(f => window.api.filePath(f)).filter(Boolean);
+  const urls = (dt.getData('text/uri-list') || '').split(/\r?\n/).filter(u => u && !u.startsWith('#'));
+  const text = dt.getData('text/plain');
+  return { paths, urls: urls.length ? urls : (/^https?:\/\/\S+$/i.test(text || '') ? [text.trim()] : []) };
+}
+for (const el of [$('#newTab'), $('#tabstrip')]) {
+  el.addEventListener('dragover', (e) => {
+    const ty = [...(e.dataTransfer?.types || [])];
+    if (!ty.includes('Files') && !ty.includes('text/uri-list') && !ty.includes('text/plain')) return;
+    if (body.classList.contains('dragging')) return; // our own tab drag
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    $('#newTab').classList.add('dropping');
+  });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) $('#newTab').classList.remove('dropping'); });
+  el.addEventListener('drop', (e) => {
+    const d = dropData(e); $('#newTab').classList.remove('dropping');
+    if (!d || (!d.paths.length && !d.urls.length)) return;
+    e.preventDefault(); e.stopPropagation();
+    burst($('#newTab'), 14);
+    if (d.paths.length) window.api.feat4('openFiles', d.paths);
+    else d.urls.slice(0, 10).forEach(u => window.api.feat4('openUrl', u));
+  });
+}
+// a file dropped anywhere on the browser chrome should never replace the UI
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+/* ---------- popup blocked ---------- */
+window.api.on('popup', (d) => {
+  if (d.id !== S.active) return;
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const close = () => { body.classList.remove('info'); syncLayout(); };
+  bar.append(h('span', { class: 'ico', html: ICON.shield }), h('span', { class: 'msg' }, d.count > 1 ? T('{0} Popups blockiert, zuletzt ', d.count) : T('Popup blockiert: '), h('b', {}, d.host)),
+    h('button', { class: 'btn ghost press', onclick: () => { window.api.feat4('popupOpen', d); close(); } }, T('Trotzdem öffnen')),
+    h('button', { class: 'btn ghost press', onclick: () => { window.api.feat4('popupAllow', d); toast(T('Popups auf {0} erlaubt', d.site)); close(); } }, T('Auf dieser Seite erlauben')),
+    h('button', { class: 'ib press', title: T('Schließen'), html: ICON.x, onclick: close }));
+  body.classList.add('info'); syncLayout();
+  clearTimeout(S.popupT); S.popupT = setTimeout(() => { if (!bar.contains(document.activeElement)) close(); }, 7000);
+});
+window.api.on('settingsChanged', (s) => { S.settings = s; body.classList.toggle('adoff', !s.adblock); if (S.panel === 'settings') renderSettings(); });
+window.api.on('saved', (s) => {
+  const t = h('div', { class: 'toast' }, h('span', { class: 'tmsg' }, T('Seite gespeichert')), h('button', { onclick: () => window.api.feat('showFile', s.path) }, T('Zeigen')));
+  $('#toasts').append(t); if (!S.panel) openPanel('downloads');
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 5000);
+});
+
+/* ---------- My pages: HTML files kept in the browser ---------- */
+window.api.on('library', (d) => {
+  if (!d.offer || d.offer.id !== S.active) return;
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const close = () => { body.classList.remove('info'); syncLayout(); };
+  bar.append(h('span', { class: 'ico', html: PANEL_ICON('library') }), h('span', { class: 'msg' }, T('In Meine Seiten speichern? '), h('b', {}, d.offer.name)),
+    h('button', { class: 'btn primary press', onclick: async () => { const r = await window.api.feat4('libAdd', [d.offer.path]); close(); if (r.results[0]?.ok) { toast(T('In Meine Seiten gespeichert')); if (S.panel === 'library') renderLibrary(); } else toast(T('Konnte die Datei nicht speichern')); } }, T('Speichern')),
+    h('button', { class: 'btn ghost press', onclick: close }, T('Nicht jetzt')));
+  body.classList.add('info'); syncLayout();
+});
+let libQuery = '';
+async function renderLibrary() {
+  const p = panes.library; p.innerHTML = '';
+  let list = await window.api.feat4('library');
+  const q = h('input', { class: 'field', placeholder: T('Meine Seiten durchsuchen'), value: libQuery });
+  const inner = h('div', { class: 'inner' });
+  const drop = h('div', { class: 'libdrop' }, h('span', { html: PANEL_ICON('library') }), h('div', {}, h('b', {}, T('HTML Dateien hier reinziehen')), h('p', {}, T('Sie werden im Browser gespeichert und lassen sich jederzeit hier öffnen. Mit Browser Sperre sind sie verschlüsselt.'))));
+  const pick = h('input', { type: 'file', multiple: true, accept: '.html,.htm,.svg,.txt,.md', style: 'display:none' });
+  const add = async (paths) => { if (!paths.length) return; const r = await window.api.feat4('libAdd', paths); list = r.list; const ok = r.results.filter(x => x.ok).length; toast(ok ? T('{0} gespeichert', ok) : T('Nur HTML, SVG oder Text Dateien bis 30 MB')); burst(drop, 16); draw(true); };
+  pick.onchange = () => add([...pick.files].map(f => window.api.filePath(f)).filter(Boolean));
+  drop.onclick = () => pick.click();
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); add([...(e.dataTransfer.files || [])].map(f => window.api.filePath(f)).filter(Boolean)); });
+  const row = (it) => {
+    const acts = h('div', { class: 'racts', onclick: (e) => e.stopPropagation() });
+    const r = h('div', { class: 'row' },
+      h('div', { class: 'rc', onclick: () => window.api.feat4('libOpen', it.id) },
+        h('div', { class: 'ricon', html: PANEL_ICON('library') }),
+        h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, it.name), h('div', { class: 'rsub' }, [it.src, fmtBytes(it.size), new Date(it.time).toLocaleDateString(I18N.locale())].filter(Boolean).join(' · '))), acts));
+    acts.append(
+      h('button', { class: 'mini press', title: T('Umbenennen'), html: ICON.edit, onclick: () => {
+        const t = r.querySelector('.rtitle'); const inp = h('input', { class: 'field', value: it.name, style: 'height:28px' });
+        t.replaceWith(inp); inp.focus(); inp.select();
+        const done = async () => { list = await window.api.feat4('libRename', { id: it.id, name: inp.value.trim() || it.name }); draw(); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') draw(); }; inp.onblur = done;
+      } }),
+      h('button', { class: 'mini press', title: T('Als Datei exportieren'), html: ICON.upload, onclick: async (e) => { if (await window.api.feat4('libExport', it.id)) { burst(e.currentTarget, 10); toast(T('Exportiert')); } } }),
+      h('button', { class: 'mini press', title: T('Löschen'), html: ICON.trash, onclick: async () => { await collapse(r); list = await window.api.feat4('libDel', it.id); toast(T('Gelöscht')); draw(); } }));
+    return r;
+  };
+  const draw = (enter) => {
+    inner.innerHTML = ''; inner.append(drop);
+    const ql = libQuery.toLowerCase();
+    const l = list.filter(x => !ql || x.name.toLowerCase().includes(ql) || (x.src || '').toLowerCase().includes(ql));
+    if (!l.length) { if (list.length) inner.append(emptyState(T('Nix gefunden'), T('Kein Eintrag passt'))); return; }
+    const rows = l.map(row); inner.append(...rows); if (enter) stagger(rows);
+  };
+  q.oninput = () => { libQuery = q.value; draw(); };
+  const sc = h('div', { class: 'scroll' }, inner);
+  p.append(h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q),
+    h('button', { class: 'btn primary', onclick: () => pick.click() }, ico('plus'), T('Hinzufügen'))), sc, pick);
+  elastic(sc); draw(true);
+}
+
+/* =====================================================================
+   LIQUID SCROLLBAR (UI panels)
+   ===================================================================== */
+// Liquid scrollbar: the thumb follows the scroll position on a spring (a little delay and overshoot),
+// stretches while it moves fast and wobbles like jelly when you hit the top or bottom.
+// It only animates while something moves, so it costs nothing when idle.
+function liquidScroll(sc, host, thumb, opt) {
+  opt = opt || {};
+  const reduce = () => !!(opt.reduce && opt.reduce());
+  let y = 0, v = 0, w = 0, wv = 0, target = 0, maxY = 0, th = 0, raf = 0, hideT = 0, dragging = null, visible = false, ok = false;
+  const G = 4; // gap at the ends
+  const metrics = () => {
+    const ch = opt.clientH ? opt.clientH() : sc.clientHeight, sh = sc.scrollHeight;
+    const st = opt.scrollTop ? opt.scrollTop() : sc.scrollTop;
+    const track = Math.max(0, ch - G * 2);
+    ok = sh > ch + 2 && track > 40;
+    th = Math.max(30, Math.min(track, track * ch / sh));
+    maxY = Math.max(0, track - th);
+    target = G + (sh - ch > 0 ? Math.min(1, Math.max(0, st / (sh - ch))) : 0) * maxY;
+    thumb.style.height = th + 'px';
+    if (opt.place) opt.place();
+  };
+  const render = () => {
+    const s = 1 + Math.min(Math.abs(v) / 55, 0.5) + w;        // stretch along the motion, jelly on top
+    const sx = 1 / Math.sqrt(Math.max(0.5, s));                 // keep the volume, gets thinner when stretched
+    thumb.style.transformOrigin = (v > 0.2 || w < 0 && y > maxY / 2) ? '50% 100%' : '50% 0%';
+    thumb.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) scale(${sx.toFixed(3)}, ${s.toFixed(3)})`;
+  };
+  const tick = () => {
+    raf = 0;
+    if (reduce()) { y = target; v = 0; w = 0; wv = 0; render(); return; }
+    const k = dragging ? 0.45 : 0.14, d = dragging ? 0.55 : 0.76;
+    v = (v + (target - y) * k) * d; y += v;
+    wv = (wv - w * 0.22) * 0.8; w += wv;                       // jelly spring
+    render();
+    if (Math.abs(target - y) > 0.2 || Math.abs(v) > 0.05 || Math.abs(w) > 0.002 || Math.abs(wv) > 0.002) raf = requestAnimationFrame(tick);
+    else { y = target; v = 0; w = 0; wv = 0; render(); }
+  };
+  const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  const show = () => {
+    if (!ok) { host.classList.remove('lq-on'); return; }
+    if (!visible) { visible = true; host.classList.add('lq-on'); }
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { if (!dragging && !host.matches(':hover')) { visible = false; host.classList.remove('lq-on'); } }, 1100);
+  };
+  const onScroll = () => { metrics(); show(); kick(); };
+  (opt.scrollTarget || sc).addEventListener('scroll', onScroll, { passive: true });
+  (opt.wheelTarget || sc).addEventListener('wheel', (e) => {
+    const ch = opt.clientH ? opt.clientH() : sc.clientHeight, st = opt.scrollTop ? opt.scrollTop() : sc.scrollTop;
+    const atTop = st <= 0 && e.deltaY < 0, atBot = st + ch >= sc.scrollHeight - 1 && e.deltaY > 0;
+    if (!(atTop || atBot) || !ok) return;
+    metrics();
+    wv -= Math.min(Math.abs(e.deltaY) / 900, 0.12);             // squash against the end, then wobble back
+    v += (atTop ? -1 : 1) * Math.min(Math.abs(e.deltaY) / 30, 6);
+    show(); kick();
+  }, { passive: true });
+  thumb.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    metrics();
+    dragging = { y0: e.clientY, st0: opt.scrollTop ? opt.scrollTop() : sc.scrollTop };
+    thumb.setPointerCapture(e.pointerId); host.classList.add('lq-drag'); show();
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!dragging || !maxY) return;
+    const ch = opt.clientH ? opt.clientH() : sc.clientHeight;
+    const top = dragging.st0 + (e.clientY - dragging.y0) * (sc.scrollHeight - ch) / maxY;
+    if (opt.scrollTo) opt.scrollTo(top); else sc.scrollTop = top;
+  });
+  const end = () => { if (!dragging) return; dragging = null; host.classList.remove('lq-drag'); wv += 0.06; kick(); show(); };
+  thumb.addEventListener('pointerup', end); thumb.addEventListener('pointercancel', end);
+  host.addEventListener('pointerenter', () => { metrics(); show(); });
+  host.addEventListener('pointerleave', show);
+  metrics(); y = target; render();
+  return { refresh: () => { metrics(); kick(); }, show };
+}
+
+function liquidBar(sc) {
+  const host = sc.parentElement; if (!host || sc.__lq) return;
+  sc.__lq = true; sc.classList.add('lq-native-off');
+  const rail = h('div', { class: 'lq' }), thumb = h('div', { class: 'lq-thumb' }); rail.append(thumb); host.append(rail);
+  const place = () => { rail.style.top = sc.offsetTop + 'px'; rail.style.height = sc.clientHeight + 'px'; };
+  const c = liquidScroll(sc, rail, thumb, { reduce: () => body.classList.contains('reduce'), place, wheelTarget: sc });
+  sc.addEventListener('pointerenter', () => c.show());
+  new ResizeObserver(() => c.refresh()).observe(sc);
+  if (sc.firstElementChild) new ResizeObserver(() => c.refresh()).observe(sc.firstElementChild);
 }

@@ -609,3 +609,91 @@ mark { background: var(--amid); color: var(--text); border-radius: 3px; padding:
 .swatches .cchip { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 5px; border-radius: 9px; background: var(--elev); border: 1px solid var(--line); font: 500 10.5px Mono, monospace; color: var(--muted); transition: transform .18s var(--spring), border-color .15s, color .15s; }
 .swatches .cchip i { display: block; width: 18px; height: 18px; border-radius: 6px; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
 .swatches .cchip:hover { transform: translateY(-2px) scale(1.04); border-color: var(--c); color: var(--text); }
+
+/* ---------- browser lock screen ---------- */
+#lockBtn { display: none; } body.lockon #lockBtn { display: grid; }
+body.locked #tabstrip, body.locked #wsBtn, body.locked #updPill, body.locked #focusPill { visibility: hidden; }
+#applock { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(22px) saturate(1.2); animation: lockin .45s var(--soft) both; }
+#applock.out { animation: lockout .38s var(--soft) forwards; }
+@keyframes lockin { from { opacity: 0; } }
+@keyframes lockout { to { opacity: 0; transform: scale(1.03); } }
+#applock .lbar { height: 44px; display: flex; flex: none; }
+#applock .lbar .drag-fill { flex: 1; -webkit-app-region: drag; }
+#applock .lbar .winbtns { -webkit-app-region: no-drag; }
+#applock .lcenter { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 60px; }
+.llogo { position: relative; width: 148px; height: 148px; display: grid; place-items: center; margin-bottom: 22px; }
+.llogo img { width: 124px; height: 124px; border-radius: 50%; object-fit: cover; position: relative; box-shadow: 0 18px 50px -12px color-mix(in srgb, var(--accent) 55%, transparent); animation: lfloat 5s ease-in-out infinite; }
+.llogo .lring { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--amid); animation: lpulse 3.2s ease-out infinite; }
+.llogo .lring.r2 { animation-delay: 1.6s; }
+@keyframes lpulse { 0% { transform: scale(.84); opacity: .9; } 100% { transform: scale(1.28); opacity: 0; } }
+@keyframes lfloat { 50% { transform: translateY(-5px); } }
+body.reduce .llogo img, body.reduce .llogo .lring { animation: none; }
+body.reduce .llogo .lring.r2 { display: none; }
+#applock h2 { font-size: 26px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
+#applock .lsub { display: flex; align-items: center; gap: 6px; color: var(--muted); margin: 6px 0 22px; font-size: 13px; }
+#applock .lsub svg { width: 14px; height: 14px; }
+.lform { display: flex; gap: 8px; width: 330px; }
+.lfield { position: relative; flex: 1; }
+.lfield .field { width: 100%; height: 44px; border-radius: 14px; padding-right: 40px; font-size: 14px; }
+.leye { position: absolute; right: 6px; top: 7px; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); }
+.leye:hover { color: var(--accent); background: var(--asoft); }
+.leye svg { width: 16px; height: 16px; }
+.lgo { width: 44px; height: 44px; border-radius: 14px; background: var(--accent); color: var(--ink); display: grid; place-items: center; transition: transform .25s var(--spring), filter .2s; }
+.lgo:hover { transform: scale(1.08) translateX(2px); filter: brightness(1.06); }
+.lgo svg { width: 20px; height: 20px; stroke-width: 2; }
+.lgo.busy svg { animation: lbusy .8s linear infinite; }
+@keyframes lbusy { 50% { transform: translateX(4px); opacity: .4; } }
+#applock .lmsg { min-height: 18px; margin: 12px 0 4px; color: var(--danger); font-size: 12.5px; }
+.lforgot { color: var(--muted); font-size: 12px; padding: 4px 8px; border-radius: 8px; }
+.lforgot:hover { color: var(--accent); background: var(--asoft); }
+.lrec { display: none; width: 330px; flex-direction: column; gap: 8px; }
+.lrec p { color: var(--muted); font-size: 12.5px; margin: 0 0 2px; text-align: center; }
+.lrec .field { height: 40px; }
+#applock.rec .lform { display: none; }
+#applock.rec .lrec { display: flex; }
+
+/* ---------- panels as their own tab ---------- */
+.panel-tab { position: absolute; top: 10px; right: 42px; width: 34px; height: 34px; }
+#panel .seg { margin-right: 80px; }
+body.fullpanel #panel { left: calc(8px + var(--left, 0px)); width: auto; transform: none; opacity: 1; transition: none; }
+body.fullpanel .panel-tab, body.fullpanel .panel-close { display: none; }
+body.fullpanel #panel .seg { width: min(620px, calc(100% - 40px)); margin: 14px auto 10px; }
+body.fullpanel .pane > .pane-head, body.fullpanel .pane > .scroll > .inner, body.fullpanel .pane > .vtools, body.fullpanel .pane > .vhint { width: min(1040px, calc(100% - 32px)); margin-left: auto; margin-right: auto; }
+body.fullpanel .pane > .pane-head h3 { font-size: 20px; }
+body.fullpanel .sbox { display: block; columns: 330px 3; column-gap: 12px; }
+body.fullpanel .sbox > * { break-inside: avoid; margin-bottom: 12px; }
+body.fullpanel #infobar { right: 8px; }
+body.fullpanel #floatbar, body.fullpanel #toasts { width: 380px; left: auto; right: 16px; }
+.tab .fav .intl { display: grid; place-items: center; color: var(--accent); }
+.tab .fav .intl svg { width: 15px; height: 15px; }
+
+/* ---------- drag and drop ---------- */
+#newTab.dropping { background: var(--asoft); color: var(--accent); transform: scale(1.25); box-shadow: 0 0 0 1px var(--amid); }
+.libdrop { display: flex; gap: 12px; align-items: center; padding: 14px; margin: 4px 0 10px; border-radius: 13px; border: 1.5px dashed var(--line2); color: var(--muted); cursor: pointer; transition: border-color .2s, background .2s, transform .25s var(--spring); }
+.libdrop > span { color: var(--accent); display: grid; } .libdrop > span svg { width: 26px; height: 26px; }
+.libdrop b { color: var(--text); font-weight: 600; } .libdrop p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; }
+.libdrop:hover, .libdrop.over { border-color: var(--accent); background: var(--asoft); }
+.libdrop.over { transform: scale(1.02); }
+.ricon svg { width: 16px; height: 16px; color: var(--accent); }
+.row .racts { display: flex; gap: 2px; flex: none; opacity: .55; transition: opacity .2s; } .row:hover .racts { opacity: 1; } .row .rtext { flex: 1; min-width: 0; }
+
+/* ---------- maximized: the very top pixel row still hits tabs and window buttons (Fitts) ---------- */
+body.maxed .tab { height: 100%; display: flex; align-items: flex-end; padding-bottom: 5px; }
+body.maxed .tab .ti { height: 32px; flex: 1; min-width: 0; }
+body.maxed #newTab, body.maxed #newPriv, body.maxed #lockBtn { height: 100%; border-radius: 0 0 10px 10px; }
+body.maxed .winbtns { padding-right: 0; gap: 0; align-items: stretch; }
+body.maxed .wb { height: 100%; width: 46px; border-radius: 0; }
+body.maxed .wb:hover { transform: none; }
+body.maxed .wb.close { border-top-right-radius: 0; }
+body.maxed .brand { height: 100%; width: 42px; margin-left: -8px; }
+
+/* ---------- liquid scrollbar ---------- */
+.lq-native-off { scrollbar-width: none; }
+.lq { position: absolute; right: 2px; width: 12px; z-index: 4; pointer-events: none; opacity: 0; transition: opacity .35s var(--soft); }
+.lq.lq-on, .lq:hover, .lq.lq-drag { opacity: 1; }
+.lq-thumb { position: absolute; top: 0; right: 3px; width: 5px; border-radius: 99px; pointer-events: auto; cursor: grab; will-change: transform;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #fff) 0%, var(--accent) 45%, color-mix(in srgb, var(--accent) 80%, #000) 100%);
+  box-shadow: 0 0 10px -1px color-mix(in srgb, var(--accent) 55%, transparent), inset 1px 1px 0 rgba(255,255,255,.35);
+  transition: width .25s var(--spring), right .25s var(--spring), border-radius .25s; }
+.lq:hover .lq-thumb, .lq.lq-drag .lq-thumb { width: 8px; right: 2px; }
+.lq.lq-drag .lq-thumb { cursor: grabbing; }

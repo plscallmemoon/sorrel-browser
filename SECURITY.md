@@ -14,6 +14,9 @@ Please do not rely on it as your only password manager for critical accounts.
   * The file is written atomically, so a crash can not leave a half written vault. Old v1 vaults are migrated on the next unlock.
   * Backups are copies of the encrypted file. CSV import (Chrome, Edge, Firefox, Bitwarden style) happens in memory, the CSV file is not kept.
 * **History, bookmarks, settings and kept session cookies**: encrypted at rest with Electron `safeStorage` (Windows DPAPI, bound to your Windows account).
+* **Browser lock** (optional, `lock.json`): a random 256 bit data key seals history, bookmarks, notes, statistics, downloads list, settings, kept session cookies and the files in *My pages* with AES-256-GCM, inside the DPAPI layer. The data key is wrapped with scrypt(browser password) and a second time with scrypt(120 bit recovery code). The same lockout as the vault applies. While the browser starts locked, nothing is decrypted or written, only the colours, language and window size (`boot.dat`) are readable. The lock screen blocks every browser function until the password is entered.
+  * Limits: Chromium's own profile (cookie database, cache, local storage of websites) is not sealed with the browser password. On Windows the cookie values are protected by DPAPI. The lock protects against other people using your Windows account, not against malware running as you.
+* **My pages**: HTML files you add are copied into the app data folder and served from their own origin `app://library` with no access to the browser's internal API and no network access for their scripts (`connect-src 'none'`).
 * Copied passwords are cleared from the clipboard after 30 seconds if they were not replaced in the meantime.
 
 ## Browser hardening
@@ -24,6 +27,8 @@ Please do not rely on it as your only password manager for critical accounts.
 * Global Privacy Control and Do Not Track headers are sent (can be switched off).
 * Private tabs use an in memory session that is wiped when the last private tab closes.
 * Spell check dictionaries are not downloaded, no telemetry.
+* Popup blocker: new windows open only from a real link click or from the same site. Optional strict mode blocks all third party scripts and frames.
+* Closed tabs are muted, stopped and destroyed right away (no beforeunload wait), so nothing keeps running in the background.
 
 ## Reporting a vulnerability
 
