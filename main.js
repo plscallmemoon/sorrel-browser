@@ -1,6 +1,6 @@
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, protocol, net,
-  shell, safeStorage, Menu, clipboard
+  shell, safeStorage, Menu, clipboard, powerMonitor
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -34,12 +34,23 @@ const ENGINES = {
 const engine = () => ENGINES[settings.search] || ENGINES.duckduckgo;
 const winBg = () => Palette.palette(settings.accent, settings.theme, settings.tint).bg;
 const pageBg = () => Palette.palette(settings.accent, settings.theme, settings.tint).page;
-const pubSettings = () => ({ homepage: settings.homepage, startup: settings.startup, theme: settings.theme, adblock: settings.adblock, accent: settings.accent, tint: settings.tint, search: settings.search, lang: settings.lang, reduceMotion: settings.reduceMotion, tabSleep: settings.tabSleep, engines: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
+const pubSettings = () => ({ homepage: settings.homepage, startup: settings.startup, theme: settings.theme, adblock: settings.adblock, accent: settings.accent, tint: settings.tint, search: settings.search, lang: settings.lang, reduceMotion: settings.reduceMotion, tabSleep: settings.tabSleep,
+  httpsFirst: settings.httpsFirst, gpc: settings.gpc, keepLogin: settings.keepLogin, clearHistoryOnExit: settings.clearHistoryOnExit, clearCookiesOnExit: settings.clearCookiesOnExit,
+  autostart: settings.autostart, startMinimized: settings.startMinimized, vaultLock: settings.vaultLock, lockOnSleep: settings.lockOnSleep, perms: settings.perms, engines: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
 const TOP = 88;          // titlebar + toolbar height in the UI
 const M = 8;             // margin around the page card
 const RADIUS = 12;
 
 /* ---------- encrypted local storage (Windows DPAPI via safeStorage) ---------- */
+function appProtocol(req) {
+  const pagesDir = path.join(__dirname, 'pages');
+  const u = new URL(req.url);
+  const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'newtab.html';
+  if (u.host !== 'newtab') return new Response('not found', { status: 404 });
+  const file = path.normalize(path.join(pagesDir, rel));
+  if (!file.startsWith(pagesDir + path.sep)) return new Response('no', { status: 403 });
+  return net.fetch(pathToFileURL(file).toString());
+}
 function load(name, def) {
   try {
     const buf = fs.readFileSync(P(name + '.dat'));
@@ -65,6 +76,8 @@ function loadAll() {
   settings = load('settings', {
     homepage: NEWTAB, startup: 'home', theme: 'dark', adblock: true,
     accent: BRAND.accent, tint: true, search: BRAND.search, lang: 'en', reduceMotion: false, tabSleep: true,
+    httpsFirst: true, gpc: true, keepLogin: true, clearHistoryOnExit: false, clearCookiesOnExit: false,
+    autostart: false, startMinimized: false, vaultLock: 15, lockOnSleep: true, perms: {},
     bounds: { width: 1320, height: 840 }, lastTabs: []
   });
   bookmarks = load('bookmarks', []);
@@ -107,7 +120,10 @@ function createWindow() {
     }
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  win.once('ready-to-show', () => { win.show(); if (b.maximized) win.maximize(); });
+  win.once('ready-to-show', () => {
+    if (process.argv.includes('--minimized')) { win.showInactive(); win.minimize(); } else win.show();
+    if (b.maximized) win.maximize();
+  });
   win.on('resize', () => { applyLayout(true); });
   const sendState = () => send('win:state', { maximized: win.isMaximized(), fullscreen: win.isFullScreen() });
   win.on('maximize', sendState); win.on('unmaximize', sendState);
@@ -118,8 +134,100 @@ function createWindow() {
     settings.lastTabs = orderedTabs().map(id => tabs.get(id).sleeping?.url || tabs.get(id).view.webContents.getURL()).filter(u => u && !u.includes('error.html'));
     save('settings', settings); save('history', history.slice(0, 5000)); save('bookmarks', bookmarks);
     save('stats', stats); save('downloads', downloadsList.slice(0, 300));
+    if (settings.clearHistoryOnExit) { history = []; save('history', []); }
+    lockVault();
   });
   win.on('closed', () => { win = null; });
+}
+
+/* ---------- security helpers ---------- */
+const httpOkHosts = new Set();
+function navigate(wc, url, id) {
+  if (settings.httpsFirst && /^http:\/\//i.test(url)) {
+    const host = hostOf(url);
+    if (host && !httpOkHosts.has(host) && !/^(localhost|127\.|10\.|192\.168\.)/.test(host)) {
+      const https = url.replace(/^http:/i, 'https:');
+      const t = tabs.get(id); if (t) t.upgraded = { https, http: url };
+      return wc.loadURL(https);
+    }
+  }
+  wc.loadURL(url);
+}
+const PRIVATE_PARTITION = 'private-tabs'; // no "persist:" prefix -> lives only in memory
+let privateSes = null;
+function ensurePrivateSession() {
+  if (privateSes) return privateSes;
+  privateSes = session.fromPartition(PRIVATE_PARTITION, { cache: false });
+  privateSes.protocol.handle('app', appProtocol);
+  setupSession(privateSes);
+  initDownloads(privateSes);
+  if (blocker && settings.adblock) try { blocker.enableBlockingInSession(privateSes); } catch {}
+  return privateSes;
+}
+function clearPrivate() { if (privateSes) { privateSes.clearStorageData(); privateSes.clearCache(); } }
+
+// website permissions (camera, microphone, location, notifications ...) are asked for, never granted silently
+const ASK = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'display-capture', 'idle-detection', 'window-management', 'storage-access', 'top-level-storage-access', 'speaker-selection', 'keyboardLock']);
+const ALWAYS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
+const permQueue = [];
+function permKey(permission, details) {
+  if (permission === 'media') { const t = details?.mediaTypes || []; return t.includes('video') && t.includes('audio') ? 'camera+mic' : t.includes('video') ? 'camera' : 'mic'; }
+  return permission;
+}
+function setupSession(ses) {
+  try { ses.setSpellCheckerEnabled(false); } catch {}
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (ALWAYS.has(permission)) return callback(true);
+    const origin = (() => { try { return new URL(details.requestingUrl || wc.getURL()).origin; } catch { return ''; } })();
+    if (!ASK.has(permission) || !/^https:/.test(origin)) return callback(false);
+    const key = permKey(permission, details);
+    const saved = settings.perms?.[origin]?.[key];
+    if (saved === 'allow') return callback(true);
+    if (saved === 'deny') return callback(false);
+    permQueue.push({ id: uid(), origin, key, callback, priv: ses !== session.defaultSession });
+    if (permQueue.length === 1) send('perm-request', { id: permQueue[0].id, origin, key });
+  });
+  ses.setPermissionCheckHandler((wc, permission, origin) => {
+    if (ALWAYS.has(permission)) return true;
+    try { origin = new URL(origin).origin; } catch { return false; }
+    return Object.values(settings.perms?.[origin] || {}).includes('allow') && ASK.has(permission) && Object.entries(settings.perms[origin]).some(([k, v]) => v === 'allow' && (k === permission || (permission === 'media' && /camera|mic/.test(k))));
+  });
+  // Global Privacy Control / Do Not Track (the ad blocker uses the other webRequest hooks)
+  ses.webRequest.onBeforeSendHeaders((details, cb) => {
+    if (settings.gpc) { details.requestHeaders['Sec-GPC'] = '1'; details.requestHeaders['DNT'] = '1'; }
+    cb({ requestHeaders: details.requestHeaders });
+  });
+}
+function answerPerm(id, allow, remember) {
+  const i = permQueue.findIndex(p => p.id === id); if (i < 0) return;
+  const p = permQueue.splice(i, 1)[0];
+  p.callback(!!allow);
+  if (remember && !p.priv) { settings.perms[p.origin] = Object.assign(settings.perms[p.origin] || {}, { [p.key]: allow ? 'allow' : 'deny' }); persistSettings(); }
+  if (permQueue.length) send('perm-request', { id: permQueue[0].id, origin: permQueue[0].origin, key: permQueue[0].key });
+}
+
+// keep session cookies (logins without "remember me") across restarts, encrypted with DPAPI
+async function saveSessionCookies() {
+  try {
+    if (!settings.keepLogin || settings.clearCookiesOnExit) { try { fs.unlinkSync(P('session-cookies.dat')); } catch {} return; }
+    const all = await session.defaultSession.cookies.get({});
+    save('session-cookies', all.filter(c => c.session).slice(0, 3000));
+  } catch (e) { console.error(e); }
+}
+async function restoreSessionCookies() {
+  if (!settings.keepLogin) return;
+  const list = load('session-cookies', []);
+  for (const c of Array.isArray(list) ? list : []) {
+    try {
+      const host = c.domain.replace(/^\./, '');
+      await session.defaultSession.cookies.set({ url: (c.secure ? 'https://' : 'http://') + host + (c.path || '/'), name: c.name, value: c.value, domain: c.hostOnly ? undefined : c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite });
+    } catch {}
+  }
+}
+function applyAutostart() {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  try { app.setLoginItemSettings({ openAtLogin: !!settings.autostart, path: exe, args: settings.startMinimized ? ['--minimized'] : [] }); } catch (e) { console.error(e); }
 }
 
 let tabOrder = [];
@@ -182,15 +290,17 @@ function tabInfo(id) {
     canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     favicon: t.favicon || null, blocked: t.blocked || 0,
     bookmarked: bookmarks.some(b => b.url === url),
-    vaultMatches: vaultMatchCount(url)
+    vaultMatches: vaultMatchCount(url), priv: !!t.priv
   };
 }
 function pushTab(id, extra) { const i = tabInfo(id); if (i && i.sleeping) delete (extra || {}).progress; if (i) send('tab:update', Object.assign(i, extra || {})); }
 
-function createTab(url, activate = true, afterId = null) {
+function createTab(url, activate = true, afterId = null, priv = false) {
+  if (priv) ensurePrivateSession();
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload-tab.js'),
+      partition: priv ? PRIVATE_PARTITION : undefined, navigateOnDragDrop: false,
       contextIsolation: true, sandbox: true, spellcheck: false, backgroundThrottling: true
     }
   });
@@ -198,17 +308,17 @@ function createTab(url, activate = true, afterId = null) {
   view.setBorderRadius(RADIUS);
   const wc = view.webContents;
   const id = wc.id;
-  tabs.set(id, { view, blocked: 0, favicon: null, lastActive: Date.now(), sleeping: null });
+  tabs.set(id, { view, blocked: 0, favicon: null, lastActive: Date.now(), sleeping: null, priv: !!priv, upgraded: null });
   const pos = afterId != null ? tabOrder.indexOf(afterId) : -1;
   if (pos >= 0) tabOrder.splice(pos + 1, 0, id); else tabOrder.push(id);
 
   wc.setWindowOpenHandler(({ url: u, disposition }) => {
-    if (u && u !== 'about:blank') createTab(u, disposition !== 'background-tab', id);
+    if (u && u !== 'about:blank' && /^(https?|app):/i.test(u)) createTab(u, disposition !== 'background-tab', id, !!tabs.get(id)?.priv);
     return { action: 'deny' };
   });
   wc.on('did-start-loading', () => { tabs.get(id) && (tabs.get(id).blocked = 0); pushTab(id, { progress: 0.12 }); });
   wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) pushTab(id, { progress: 0.25 }); });
-  wc.on('did-navigate', (e, u) => { recordHistory(id, u); pushTab(id, { progress: 0.55 }); });
+  wc.on('did-navigate', (e, u) => { const t0 = tabs.get(id); if (t0 && t0.upgraded && u.startsWith('https:')) t0.upgraded = null; recordHistory(id, u); pushTab(id, { progress: 0.55 }); });
   wc.on('did-navigate-in-page', (e, u, isMain) => { if (isMain) { recordHistory(id, u); pushTab(id); } });
   wc.on('dom-ready', () => pushTab(id, { progress: 0.82 }));
   wc.on('did-stop-loading', () => pushTab(id, { progress: 1 }));
@@ -218,8 +328,21 @@ function createTab(url, activate = true, afterId = null) {
     t.favicon = favs[0] || null; pushTab(id);
     const h0 = history.find(x => x.url === wc.getURL()); if (h0 && t.favicon && /^https:/.test(t.favicon)) { h0.favicon = t.favicon; persistHistory(); }
   });
+  // HTTPS first: upgrade plain http navigations, fall back to http if the https version does not work
+  const upgrade = (e, u, isMain) => {
+    if (!isMain || !settings.httpsFirst || !/^http:\/\//i.test(u)) return;
+    const host = hostOf(u); if (!host || httpOkHosts.has(host) || /^(localhost|127\.|10\.|192\.168\.|\[?::1)/.test(host)) return;
+    e.preventDefault();
+    const https = u.replace(/^http:/i, 'https:');
+    tabs.get(id).upgraded = { https, http: u };
+    wc.loadURL(https);
+  };
+  wc.on('will-navigate', (e) => upgrade(e, e.url, e.isMainFrame !== false));
+  wc.on('will-redirect', (e) => upgrade(e, e.url, e.isMainFrame));
   wc.on('did-fail-load', (e, code, desc, vurl, isMain) => {
     if (!isMain || code === -3) return;
+    const up = tabs.get(id)?.upgraded;
+    if (up && (vurl === up.https || vurl.startsWith(up.https))) { httpOkHosts.add(hostOf(up.http)); tabs.get(id).upgraded = null; wc.loadURL(up.http); return; }
     wc.loadURL('app://newtab/error.html?u=' + encodeURIComponent(vurl) + '&c=' + encodeURIComponent(desc));
   });
   wc.on('enter-html-full-screen', () => { htmlFullscreen = true; send('fullscreen', true); applyLayout(true); });
@@ -229,7 +352,7 @@ function createTab(url, activate = true, afterId = null) {
   wc.on('render-process-gone', () => pushTab(id, { crashed: true }));
 
   send('tab:created', Object.assign(tabInfo(id) || { id }, { url, index: tabOrder.indexOf(id) }));
-  wc.loadURL(toUrl(url) || NEWTAB);
+  navigate(wc, toUrl(url) || NEWTAB, id);
   if (activate || activeId == null) activateTab(id);
   return id;
 }
@@ -263,6 +386,7 @@ function closeTab(id) {
   t.view.webContents.close();
   tabs.delete(id);
   tabOrder = tabOrder.filter(x => x !== id);
+  if (t.priv && ![...tabs.values()].some(x => x.priv)) clearPrivate();
   send('tab:closed', id);
   if (tabs.size === 0) createTab(settings.homepage || NEWTAB);
 }
@@ -272,7 +396,8 @@ function handleKeys(e, input) {
   if (input.type !== 'keyDown') return;
   const c = input.control || input.meta, k = input.key.toLowerCase();
   let act = null;
-  if (c && k === 't') act = 'newtab';
+  if (c && input.shift && k === 'n') act = 'newprivate';
+  else if (c && k === 't') act = 'newtab';
   else if (c && k === 'w') act = 'closetab';
   else if (c && (k === 'l' || k === 'e')) act = 'address';
   else if (c && k === 'r' || k === 'f5') act = 'reload';
@@ -327,7 +452,7 @@ function pageMenu(id, p) {
 
 /* ---------- history ---------- */
 function recordHistory(id, url) {
-  if (!url || url.startsWith('app:') || url.startsWith('about:') || tabs.get(id)?.sleeping) return;
+  if (!url || url.startsWith('app:') || url.startsWith('about:') || tabs.get(id)?.sleeping || tabs.get(id)?.priv) return;
   const now = Date.now();
   const top = history[0];
   if (top && top.url === url && now - top.time < 30000) return;
@@ -361,7 +486,7 @@ async function initAdblock() {
         send('blocked', { total: stats.blocked, tab: tabs.get(activeId)?.blocked || 0 });
       }, 250);
     });
-    if (settings.adblock) blocker.enableBlockingInSession(session.defaultSession);
+    if (settings.adblock) { blocker.enableBlockingInSession(session.defaultSession); if (privateSes) blocker.enableBlockingInSession(privateSes); }
     send('adblock:ready', true);
   } catch (e) {
     console.error('adblock', e);
@@ -372,8 +497,10 @@ function setAdblock(on) {
   settings.adblock = !!on; persistSettings();
   if (!blocker) return;
   try {
-    if (on && !blocker.isBlockingEnabled(session.defaultSession)) blocker.enableBlockingInSession(session.defaultSession);
-    if (!on && blocker.isBlockingEnabled(session.defaultSession)) blocker.disableBlockingInSession(session.defaultSession);
+    for (const ses of [session.defaultSession, privateSes].filter(Boolean)) {
+      if (on && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
+      if (!on && blocker.isBlockingEnabled(ses)) blocker.disableBlockingInSession(ses);
+    }
   } catch (e) { console.error(e); }
 }
 
@@ -385,8 +512,8 @@ function uniquePath(dir, name) {
   while (fs.existsSync(p)) p = path.join(dir, `${base} (${i++})${ext}`);
   return p;
 }
-function initDownloads() {
-  session.defaultSession.on('will-download', (e, item) => {
+function initDownloads(ses = session.defaultSession) {
+  ses.on('will-download', (e, item) => {
     const id = uid();
     const file = uniquePath(app.getPath('downloads'), item.getFilename() || 'download');
     item.setSavePath(file);
@@ -407,25 +534,78 @@ function initDownloads() {
   });
 }
 
-/* ---------- password vault: scrypt + AES-256-GCM, key only in RAM ---------- */
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some(x => x !== '')) rows.push(row); row = []; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+
+/* ---------- password vault ----------
+   v2 format: a random 256 bit data key encrypts the items (AES-256-GCM).
+   The data key is stored twice, wrapped (AES-256-GCM) with:
+     - a key from scrypt(master password)
+     - optionally a key from scrypt(recovery code + security answer)  -> both are needed to recover
+   The data key and the items only live in RAM while the vault is unlocked. */
 const VAULT = () => P('vault.json');
 let vaultKey = null, vaultItems = [], vaultTimer = null, pendingCred = null;
-const KDF = { N: 1 << 15, r: 8, p: 1, maxmem: 96 * 1024 * 1024 };
-function derive(pw, salt) { return crypto.scryptSync(String(pw), salt, 32, KDF); }
+const KDF = { N: 1 << 16, r: 8, p: 1, maxmem: 160 * 1024 * 1024 };
+const kdf = (secret, salt, prm = KDF) => crypto.scryptSync(String(secret).normalize('NFKC'), salt, 32, { N: prm.N, r: prm.r, p: prm.p, maxmem: KDF.maxmem });
+const b64 = (b) => Buffer.from(b).toString('base64');
+const unb64 = (s) => Buffer.from(String(s || ''), 'base64');
+function seal(key, plain) {
+  const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([c.update(plain), c.final()]);
+  return { iv: b64(iv), tag: b64(c.getAuthTag()), data: b64(data) };
+}
+function open(key, box) {
+  const d = crypto.createDecipheriv('aes-256-gcm', key, unb64(box.iv)); d.setAuthTag(unb64(box.tag));
+  return Buffer.concat([d.update(unb64(box.data)), d.final()]);
+}
 function vaultExists() { return fs.existsSync(VAULT()); }
-function writeVault() {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', vaultKey, iv);
-  const data = Buffer.concat([c.update(JSON.stringify(vaultItems), 'utf8'), c.final()]);
-  const meta = JSON.parse(fs.readFileSync(VAULT(), 'utf8'));
-  meta.iv = iv.toString('base64'); meta.tag = c.getAuthTag().toString('base64'); meta.data = data.toString('base64');
-  fs.writeFileSync(VAULT(), JSON.stringify(meta));
+function readMeta() { return JSON.parse(fs.readFileSync(VAULT(), 'utf8')); }
+function writeMeta(meta) {
+  const tmp = VAULT() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(meta)); fs.renameSync(tmp, VAULT()); // atomic, no half written vault
+}
+function writeVault(meta = readMeta()) {
+  meta.items = seal(vaultKey, Buffer.from(JSON.stringify(vaultItems), 'utf8'));
+  delete meta.iv; delete meta.tag; delete meta.data;
+  writeMeta(meta);
+}
+const normAnswer = (a) => String(a || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+function newRecoveryCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const bytes = crypto.randomBytes(24);
+  let out = ''; for (let i = 0; i < 24; i++) { out += abc[bytes[i] % 32]; if (i % 4 === 3 && i < 23) out += '-'; }
+  return out; // 24 chars from 32 symbols = 120 bit
+}
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function lockoutLeft(meta) { return Math.max(0, (meta.lockUntil || 0) - Date.now()); }
+function registerFail(meta) {
+  meta.fails = (meta.fails || 0) + 1;
+  if (meta.fails >= 5) meta.lockUntil = Date.now() + Math.min(30000 * 2 ** (meta.fails - 5), 30 * 60 * 1000);
+  writeMeta(meta);
+  return lockoutLeft(meta);
+}
+function vaultStatus() {
+  if (!vaultExists()) return { exists: false, unlocked: false };
+  let meta = {}; try { meta = readMeta(); } catch {}
+  return { exists: true, unlocked: !!vaultKey, hasRecovery: !!meta.rec, question: meta.rec?.question || '', lockedFor: lockoutLeft(meta) };
 }
 function touchVault() {
   clearTimeout(vaultTimer);
-  vaultTimer = setTimeout(lockVault, 15 * 60 * 1000);
+  const min = settings.vaultLock ?? 15;
+  if (min > 0) vaultTimer = setTimeout(lockVault, min * 60 * 1000);
 }
 function lockVault() {
+  clearTimeout(vaultTimer);
   if (vaultKey) vaultKey.fill(0);
   vaultKey = null; vaultItems = []; send('vault:locked', true);
   if (activeId != null) pushTab(activeId);
@@ -457,8 +637,10 @@ function setupIpc() {
   ipcMain.on('ui:ready', (e) => {
     if (!isUI(e)) return;
     const restore = settings.startup === 'restore' && settings.lastTabs?.length ? settings.lastTabs : null;
+    const argUrl = process.argv.slice(1).find(a => /^https?:\/\//i.test(a));
     if (restore) restore.forEach((u, i) => createTab(u, i === 0));
     else createTab(settings.homepage || NEWTAB);
+    if (argUrl) createTab(argUrl);
   });
 
   ipcMain.on('win', (e, a) => {
@@ -475,10 +657,11 @@ function setupIpc() {
     const wc = tabs.get(id ?? activeId)?.view.webContents;
     switch (a) {
       case 'new': createTab(arg || settings.homepage || NEWTAB, true, activeId); break;
+      case 'newPrivate': createTab(NEWTAB, true, activeId, true); break;
       case 'close': closeTab(id); break;
       case 'activate': activateTab(id); break;
       case 'order': tabOrder = arg.filter(x => tabs.has(x)); break;
-      case 'go': { const u = toUrl(arg); if (u && wc) { wc.loadURL(u); wc.focus(); } break; }
+      case 'go': { const u = toUrl(arg); if (u && wc) { navigate(wc, u, id ?? activeId); wc.focus(); } break; }
       case 'back': wc?.navigationHistory.goBack(); break;
       case 'forward': wc?.navigationHistory.goForward(); break;
       case 'reload': wc?.reload(); break;
@@ -568,6 +751,10 @@ function setupIpc() {
     if (key === 'search' && ENGINES[val]) { settings.search = val; notifyPages(); }
     if (key === 'lang' && I18N.LANGS[val]) { settings.lang = val; I18N.setLang(val); notifyPages(); }
     if (key === 'reduceMotion') settings.reduceMotion = !!val;
+    for (const k of ['httpsFirst', 'gpc', 'keepLogin', 'clearHistoryOnExit', 'clearCookiesOnExit', 'lockOnSleep']) if (key === k) settings[k] = !!val;
+    if (key === 'autostart' || key === 'startMinimized') { settings[key] = !!val; applyAutostart(); }
+    if (key === 'vaultLock') { settings.vaultLock = [0, 5, 15, 30, 60].includes(+val) ? +val : 15; if (vaultKey) touchVault(); }
+    if (key === 'permRemove') { const [o, k] = val || []; if (settings.perms[o]) { delete settings.perms[o][k]; if (!Object.keys(settings.perms[o]).length) delete settings.perms[o]; } }
     if (key === 'tabSleep') settings.tabSleep = !!val;
     if (key === 'adblock') setAdblock(val);
     if (key === 'clearAll') {
@@ -584,25 +771,54 @@ function setupIpc() {
   ipcMain.handle('vault', (e, a, arg) => {
     if (!isUI(e)) return { ok: false };
     try {
-      if (a === 'status') return { exists: vaultExists(), unlocked: !!vaultKey };
+      if (a === 'status') return vaultStatus();
       if (a === 'create') {
-        if (vaultExists()) return { ok: false, err: 'Tresor existiert schon' };
-        if (String(arg).length < 8) return { ok: false, err: 'Mindestens 8 Zeichen' };
+        if (vaultExists()) return { ok: false, err: 'exists' };
+        if (String(arg).length < 8) return { ok: false, err: 'short' };
         const salt = crypto.randomBytes(16);
-        vaultKey = derive(arg, salt); vaultItems = [];
-        fs.writeFileSync(VAULT(), JSON.stringify({ v: 1, kdf: 'scrypt', N: KDF.N, r: KDF.r, p: KDF.p, salt: salt.toString('base64') }));
-        writeVault(); touchVault(); afterUnlock();
+        vaultKey = crypto.randomBytes(32); vaultItems = [];
+        writeVault({ v: 2, kdf: 'scrypt', N: KDF.N, r: KDF.r, p: KDF.p, salt: b64(salt), wrap: seal(kdf(arg, salt), vaultKey) });
+        touchVault(); afterUnlock();
         return { ok: true, items: [] };
       }
       if (a === 'unlock') {
-        const meta = JSON.parse(fs.readFileSync(VAULT(), 'utf8'));
-        const key = crypto.scryptSync(String(arg), Buffer.from(meta.salt, 'base64'), 32, { N: meta.N, r: meta.r, p: meta.p, maxmem: KDF.maxmem });
+        const meta = readMeta();
+        const left = lockoutLeft(meta);
+        if (left) return { ok: false, err: 'wait', wait: left };
+        const key = kdf(arg, unb64(meta.salt), meta);
         try {
-          const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(meta.iv, 'base64'));
-          d.setAuthTag(Buffer.from(meta.tag, 'base64'));
-          const txt = Buffer.concat([d.update(Buffer.from(meta.data, 'base64')), d.final()]).toString('utf8');
-          vaultItems = JSON.parse(txt); vaultKey = key;
-        } catch { return { ok: false, err: 'Falsches Master Passwort' }; }
+          if (meta.v === 2) {
+            const dek = open(key, meta.wrap);
+            vaultItems = JSON.parse(open(dek, meta.items).toString('utf8')); vaultKey = dek;
+          } else {
+            // old v1 vault: items were encrypted with the password key directly -> migrate to v2
+            vaultItems = JSON.parse(open(key, meta).toString('utf8'));
+            const salt = crypto.randomBytes(16);
+            vaultKey = crypto.randomBytes(32);
+            writeVault({ v: 2, kdf: 'scrypt', N: KDF.N, r: KDF.r, p: KDF.p, salt: b64(salt), wrap: seal(kdf(arg, salt), vaultKey) });
+          }
+        } catch {
+          const wait = registerFail(meta);
+          return { ok: false, err: wait ? 'wait' : 'wrong', wait };
+        }
+        if (meta.fails) { const m2 = readMeta(); m2.fails = 0; m2.lockUntil = 0; writeMeta(m2); }
+        touchVault(); afterUnlock();
+        return { ok: true, items: vaultItems.map(publicItem) };
+      }
+      if (a === 'recover') {
+        const meta = readMeta();
+        if (!meta.rec) return { ok: false, err: 'norec' };
+        const left = lockoutLeft(meta);
+        if (left) return { ok: false, err: 'wait', wait: left };
+        if (String(arg.newPw || '').length < 8) return { ok: false, err: 'short' };
+        let dek;
+        try { dek = open(kdf(normCode(arg.code) + '\n' + normAnswer(arg.answer), unb64(meta.rec.salt), meta), meta.rec.wrap); }
+        catch { const wait = registerFail(meta); return { ok: false, err: wait ? 'wait' : 'wrong', wait }; }
+        const salt = crypto.randomBytes(16);
+        meta.salt = b64(salt); meta.N = KDF.N; meta.r = KDF.r; meta.p = KDF.p; meta.wrap = seal(kdf(arg.newPw, salt), dek);
+        meta.fails = 0; meta.lockUntil = 0;
+        writeMeta(meta);
+        vaultKey = dek; vaultItems = JSON.parse(open(dek, meta.items).toString('utf8'));
         touchVault(); afterUnlock();
         return { ok: true, items: vaultItems.map(publicItem) };
       }
@@ -610,6 +826,48 @@ function setupIpc() {
       if (!vaultKey) return { ok: false, err: 'locked' };
       touchVault();
       if (a === 'list') return { ok: true, items: vaultItems.map(publicItem) };
+      if (a === 'changePw') {
+        const meta = readMeta();
+        try { open(kdf(arg.old, unb64(meta.salt), meta), meta.wrap); } catch { registerFail(meta); return { ok: false, err: 'wrong' }; }
+        if (String(arg.newPw || '').length < 8) return { ok: false, err: 'short' };
+        const salt = crypto.randomBytes(16);
+        meta.salt = b64(salt); meta.N = KDF.N; meta.r = KDF.r; meta.p = KDF.p; meta.wrap = seal(kdf(arg.newPw, salt), vaultKey);
+        writeMeta(meta); return { ok: true };
+      }
+      if (a === 'setupRecovery') {
+        const q = String(arg.question || '').trim().slice(0, 200), ans = normAnswer(arg.answer);
+        if (!q || ans.length < 3) return { ok: false, err: 'short' };
+        const code = newRecoveryCode(), salt = crypto.randomBytes(16);
+        const meta = readMeta();
+        meta.rec = { question: q, salt: b64(salt), wrap: seal(kdf(normCode(code) + '\n' + ans, salt, meta), vaultKey) };
+        writeMeta(meta);
+        return { ok: true, code };
+      }
+      if (a === 'removeRecovery') { const meta = readMeta(); delete meta.rec; writeMeta(meta); return { ok: true }; }
+      if (a === 'importCsv') {
+        const rows = parseCsv(String(arg || ''));
+        if (rows.length < 2) return { ok: false, err: 'empty' };
+        const head = rows[0].map(x => x.toLowerCase().trim());
+        const col = (...names) => head.findIndex(x => names.includes(x));
+        const cUrl = col('url', 'login_uri', 'website', 'origin'), cName = col('name', 'title'), cUser = col('username', 'login_username', 'user', 'email', 'login'), cPass = col('password', 'login_password'), cNote = col('note', 'notes', 'extra');
+        if (cPass < 0 || (cUrl < 0 && cName < 0)) return { ok: false, err: 'format' };
+        let added = 0;
+        for (const r of rows.slice(1)) {
+          const pass = r[cPass]; if (!pass) continue;
+          const site = (hostOf(r[cUrl] || '') || hostOf('https://' + (r[cName] || '')) || r[cName] || '').trim(); if (!site) continue;
+          const user = cUser >= 0 ? r[cUser] || '' : '';
+          if (vaultItems.some(i => i.site === site && i.user === user && i.pass === pass)) continue;
+          vaultItems.push({ id: uid(), site, user, pass, note: cNote >= 0 ? r[cNote] || '' : '', time: Date.now(), strength: 0 }); added++;
+        }
+        writeVault(); if (activeId != null) pushTab(activeId);
+        return { ok: true, added, items: vaultItems.map(publicItem) };
+      }
+      if (a === 'backup') {
+        const d = new Date(); const name = `vault-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+        const dest = uniquePath(app.getPath('documents'), name);
+        fs.copyFileSync(VAULT(), dest); shell.showItemInFolder(dest);
+        return { ok: true, path: dest };
+      }
       if (a === 'add') {
         const it = { id: uid(), site: String(arg.site || '').trim(), user: String(arg.user || ''), pass: String(arg.pass || ''), note: String(arg.note || ''), time: Date.now(), strength: arg.strength || 0 };
         if (!it.site || !it.pass) return { ok: false, err: 'Seite und Passwort fehlen' };
@@ -660,6 +918,7 @@ function setupIpc() {
     return { ok: false };
   });
   ipcMain.on('vault:dismiss', (e) => { if (isUI(e)) pendingCred = null; });
+  ipcMain.on('perm:answer', (e, id, allow, remember) => { if (isUI(e)) answerPerm(id, allow, remember); });
 
   // credentials submitted in a page (from preload-tab). Host comes from the real frame URL.
   ipcMain.on('page:cred', (e, c) => {
@@ -711,15 +970,12 @@ app.on('second-instance', (e, argv) => {
 app.whenReady().then(() => {
   loadAll();
   I18N.setLang(settings.lang);
-  const pagesDir = path.join(__dirname, 'pages');
-  protocol.handle('app', (req) => {
-    const u = new URL(req.url);
-    let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'newtab.html';
-    if (u.host !== 'newtab') return new Response('not found', { status: 404 });
-    const file = path.normalize(path.join(pagesDir, rel));
-    if (!file.startsWith(pagesDir)) return new Response('no', { status: 403 });
-    return net.fetch(pathToFileURL(file).toString());
-  });
+  protocol.handle('app', appProtocol);
+  setupSession(session.defaultSession);
+  restoreSessionCookies();
+  applyAutostart();
+  powerMonitor.on('lock-screen', () => { if (settings.lockOnSleep && vaultKey) lockVault(); });
+  powerMonitor.on('suspend', () => { if (settings.lockOnSleep && vaultKey) lockVault(); });
   Menu.setApplicationMenu(null);
   setupIpc();
   initDownloads();
@@ -742,4 +998,13 @@ app.whenReady().then(() => {
     }
   }, 60 * 1000);
 });
-app.on('window-all-closed', () => app.quit());
+let quitting = false;
+app.on('window-all-closed', async () => {
+  if (!quitting) {
+    quitting = true;
+    await saveSessionCookies();
+    if (settings.clearCookiesOnExit) { try { await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'] }); } catch {} }
+    try { await session.defaultSession.cookies.flushStore(); } catch {}
+  }
+  app.quit();
+});

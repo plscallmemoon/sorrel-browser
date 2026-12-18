@@ -22,9 +22,11 @@
 * **Custom start page** (built in page, current page or any URL) and an option to restore the last session
 * **Choose your search engine**: DuckDuckGo, Google, Startpage, Bing, Ecosia or Brave Search
 * **Bookmarks, history and downloads** in one side panel with search, sorting, multi select, swipe to delete and undo
-* **Encrypted password vault**: offers to save logins, fills them on the matching site, password generator and strength meter
+* **Encrypted password vault**: offers to save logins, fills them on the matching site, password generator and strength meter, change master password, recovery with recovery code **plus** security question, brute force lockout, auto lock (also when Windows locks), CSV import from other browsers, encrypted backup
 * **Your colours**: pick any accent colour, the whole palette (background, panels, text) is derived from it. Dark and light mode, optional tinted background
 * **Frameless window** with its own title bar, rounded corners on Windows 11, fullscreen button
+* **Privacy and security settings**: HTTPS first, ask before sites use camera, microphone, location or notifications (with a list to manage them), Global Privacy Control, private tabs (Ctrl+Shift+N), clear history or cookies on close, stay signed in
+* **System**: start with Windows, optionally minimised
 * **6 languages**: English (default), Deutsch, Español, Français, 中文, 日本語. Switch any time in the settings, no restart needed
 * **Light on resources**: background tabs are throttled, unused tabs fall asleep after 20 minutes and free their memory, optional *Reduce animations* mode (also follows the Windows setting), no spell check dictionary downloads
 * Lots of small interruptible animations (tab indicator, morphing icons, hold to confirm, number counters …)
@@ -82,6 +84,7 @@ All strings live in [`ui/i18n.js`](ui/i18n.js) (copied to `pages/i18n.js`). To a
 | Keys | Action |
 |---|---|
 | Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Shift+N | Private tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+L | Focus address bar |
 | Ctrl+R or F5 | Reload |
@@ -115,7 +118,7 @@ Third party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 
 Sorrel ist ein kleiner Desktop Browser für Windows mit eingebautem Werbeblocker, verschlüsseltem Passwort Tresor und frei wählbaren Farben. Die Oberfläche startet auf Englisch und kann in den Einstellungen auf Deutsch, Spanisch, Französisch, Chinesisch oder Japanisch umgestellt werden.
 
-**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Passwort Tresor mit AES 256 und Master Passwort, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
+**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
 
 **Datenschutz:** Keine Telemetrie, keine Konten. Verlauf, Lesezeichen und Einstellungen werden lokal mit Windows DPAPI verschlüsselt. Der Tresor ist mit deinem Master Passwort verschlüsselt und kann ohne dieses Passwort nicht wiederhergestellt werden.
 

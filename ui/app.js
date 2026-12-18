@@ -34,6 +34,10 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24"><path d="M4 11.5L12 5l8 6.5"/><path d="M6.5 10v8.5h11V10"/></svg>',
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/></svg>',
   moon: '<svg viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z"/></svg>',
+  mask: '<svg viewBox="0 0 24 24"><path d="M3.5 9.5c2.5-1.5 5.3-2 8.5-2s6 .5 8.5 2c0 4-1.8 6.5-4.2 6.5-1.6 0-2.6-1.4-4.3-1.4S9.3 16 7.7 16C5.3 16 3.5 13.5 3.5 9.5z"/><circle cx="8.3" cy="11" r="1.3"/><circle cx="15.7" cy="11" r="1.3"/></svg>',
+  shieldlock: '<svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/><rect x="9" y="11" width="6" height="4.5" rx="1"/><path d="M10.3 11V9.8a1.7 1.7 0 0 1 3.4 0V11"/></svg>',
+  monitor: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M9 19.5h6M12 16v3.5"/></svg>',
+  upload: '<svg viewBox="0 0 24 24"><path d="M12 15V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg>',
   rocket: '<svg viewBox="0 0 24 24"><path d="M6 15l3 3M12 5c3-1.5 6-1 7 0 1 1 1.5 4 0 7l-5.5 5.5-6-6z"/><circle cx="15" cy="9" r="1.5"/></svg>'
 };
 const ico = (n) => { const t = document.createElement('template'); t.innerHTML = ICON[n]; return t.content.firstChild; };
@@ -253,7 +257,7 @@ function followIndicator(ms = 450) {
 let TW = 210;
 function tabWidths() {
   const n = [...tabsEl.children].filter(c => !c.classList.contains('closing')).length || 1;
-  const avail = $('#tabstrip').clientWidth - 42;
+  const avail = $('#tabstrip').clientWidth - 76;
   TW = Math.max(46, Math.min(210, Math.floor(avail / n)));
   tabsEl.style.setProperty('--tw', TW + 'px');
   for (const el of tabsEl.children) el.classList.toggle('narrow', TW < 92);
@@ -282,6 +286,8 @@ function renderTab(t) {
   el.querySelector('.tt').textContent = title; el.title = title;
   el.classList.toggle('loading', !!t.loading);
   el.classList.toggle('sleeping', !!t.sleeping);
+  el.classList.toggle('priv', !!t.priv);
+  if (t.priv && !el.querySelector('.pmask')) el.querySelector('.ti').insertBefore(h('span', { class: 'pmask', title: T('Privater Tab'), html: ICON.mask }), el.querySelector('.tt'));
   const fav = el.querySelector('.fav');
   const cur = fav.querySelector('img, svg:not(.x)');
   if (isNewtab(t.url)) { if (!fav.querySelector('.own')) { cur && cur.remove(); fav.prepend(h('img', { src: 'logo.png', class: 'own' })); } }
@@ -426,6 +432,7 @@ $('#forward').onclick = () => window.api.tab('forward', S.active);
 $('#reload').onclick = () => window.api.tab(body.classList.contains('loading') ? 'stop' : 'reload', S.active);
 $('#home').onclick = () => window.api.tab('home', S.active);
 $('#newTab').onclick = () => window.api.tab('new');
+$('#newPriv').onclick = () => window.api.tab('newPrivate');
 $('#star').onclick = async () => {
   const r = await window.api.bm('toggle'); if (!r) return;
   $('#star').classList.toggle('on', r.bookmarked);
@@ -468,6 +475,7 @@ function shortcut(act) {
   const order = S.order;
   switch (act) {
     case 'newtab': window.api.tab('new'); break;
+    case 'newprivate': window.api.tab('newPrivate'); break;
     case 'closetab': window.api.tab('close', S.active); break;
     case 'address': addr.focus(); break;
     case 'reload': window.api.tab('reload', S.active); break;
@@ -487,7 +495,7 @@ function shortcut(act) {
 document.addEventListener('keydown', (e) => {
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   let a = null;
-  if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
+  if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
   else if ((c && k === 'r') || k === 'f5') a = 'reload'; else if (c && k === 'd') a = 'bookmark'; else if (c && k === 'h') a = 'history';
   else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
   else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
@@ -792,7 +800,7 @@ function genPassword(len = 20) {
 }
 async function renderVault() {
   const p = panes.vault; p.innerHTML = '';
-  const st = await window.api.vault('status'); S.vault.exists = st.exists; S.vault.unlocked = st.unlocked;
+  const st = await window.api.vault('status'); Object.assign(S.vault, st);
   if (!st.exists) return vaultCreate(p);
   if (!st.unlocked) return vaultUnlock(p);
   vaultOpen(p);
@@ -818,18 +826,54 @@ function vaultCreate(p) {
 }
 function vaultUnlock(p, after) {
   const pw = h('input', { class: 'field', type: 'password', placeholder: T('Master Passwort') });
-  const hero = h('div', { class: 'vhero' }, h('div', { class: 'lockico', html: ICON.lock }), h('b', {}, T('Tresor gesperrt')), h('p', {}, T('Entsperr ihn, um Passwörter zu sehen oder einzufügen. Sperrt sich nach 15 Minuten von selbst.')));
+  const hero = h('div', { class: 'vhero' }, h('div', { class: 'lockico', html: ICON.lock }), h('b', {}, T('Tresor gesperrt')), h('p', {}, T('Entsperr ihn, um Passwörter zu sehen oder einzufügen. Er sperrt sich danach automatisch wieder.')));
   const go = h('button', { class: 'btn primary', onclick: async () => {
     if (!pw.value) return bad(pw);
     go.textContent = T('Entsperre…');
     const r = await window.api.vault('unlock', pw.value);
-    if (!r.ok) { go.textContent = T('Entsperren'); pw.select(); return bad(pw); }
+    if (!r.ok) { go.textContent = T('Entsperren'); pw.select(); showWait(msg, r); return bad(pw); }
     hero.classList.add('opening'); await new Promise(r => setTimeout(r, 380));
     afterUnlockFlow(after);
   } }, T('Entsperren'));
+  const msg = h('div', { class: 'mlabel', style: 'color:var(--danger)' });
   pw.addEventListener('keydown', e => e.key === 'Enter' && go.click());
-  p.append(h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' }, hero, pw, go))));
+  const forgot = S.vault.hasRecovery ? h('button', { class: 'btn ghost', onclick: () => { p.innerHTML = ''; vaultRecover(p); } }, T('Master Passwort vergessen?')) : null;
+  p.append(h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' }, hero, pw, msg, go, forgot))));
+  if (S.vault.lockedFor) showWait(msg, { err: 'wait', wait: S.vault.lockedFor });
   setTimeout(() => pw.focus(), 60);
+}
+function showWait(el, r) {
+  clearInterval(el._t);
+  if (r.err !== 'wait') { el.textContent = r.err === 'wrong' ? T('Falsches Passwort') : ''; return; }
+  const end = Date.now() + r.wait;
+  const tick = () => { const s = Math.ceil((end - Date.now()) / 1000); el.textContent = s > 0 ? T('Zu viele Versuche. Warte {0} Sekunden.', s) : ''; if (s <= 0) clearInterval(el._t); };
+  tick(); el._t = setInterval(tick, 1000);
+}
+function vaultRecover(p) {
+  const code = h('input', { class: 'field', placeholder: T('Wiederherstellungscode'), style: 'font-family:Mono;text-transform:uppercase' });
+  const ans = h('input', { class: 'field', type: 'password', placeholder: T('Antwort') });
+  const pw = h('input', { class: 'field', type: 'password', placeholder: T('Neues Master Passwort (min. 8 Zeichen)') });
+  const pw2 = h('input', { class: 'field', type: 'password', placeholder: T('Nochmal eingeben') });
+  const [m, lab] = meterFor(pw);
+  const msg = h('div', { class: 'mlabel', style: 'color:var(--danger)' });
+  const go = h('button', { class: 'btn primary', onclick: async () => {
+    if (!code.value.trim()) return bad(code);
+    if (!ans.value.trim()) return bad(ans);
+    if (pw.value.length < 8) return bad(pw);
+    if (pw.value !== pw2.value) return bad(pw2);
+    go.textContent = T('Prüfe…');
+    const r = await window.api.vault('recover', { code: code.value, answer: ans.value, newPw: pw.value });
+    go.textContent = T('Zurücksetzen');
+    if (!r.ok) { showWait(msg, r); return bad(code); }
+    burst(go, 18); toast(T('Neues Master Passwort gesetzt')); afterUnlockFlow();
+  } }, T('Zurücksetzen'));
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Tresor wiederherstellen'))),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' },
+      h('p', { style: 'margin:0;color:var(--muted);font-size:12px;line-height:1.45' }, T('Du brauchst beide: deinen Wiederherstellungscode und die Antwort auf deine Sicherheitsfrage.')),
+      code, h('div', { class: 'kv' }, h('span', { class: 'k' }, '?'), h('span', { class: 'v', style: 'font-family:inherit;white-space:normal' }, S.vault.question || '')), ans,
+      pw, m, lab, pw2, msg,
+      h('div', { class: 'vrow' }, h('button', { class: 'btn ghost', onclick: () => renderVault() }, T('Abbrechen')), go)))));
+  setTimeout(() => code.focus(), 60);
 }
 let pendingAfterUnlock = null;
 async function afterUnlockFlow(after) {
@@ -866,7 +910,13 @@ async function vaultOpen(p) {
     h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q),
       h('button', { class: 'btn primary', title: T('Neuer Eintrag'), onclick: () => vaultForm(p) }, ico('plus'), T('Neu')),
       h('button', { class: 'ib press', title: T('Tresor sperren'), onclick: async () => { await window.api.vault('lock'); renderVault(); }, html: ICON.lock })),
-    scroller);
+    scroller,
+    h('div', { class: 'vtools' },
+      h('button', { class: 'btn ghost', onclick: () => vaultChangePw(p) }, ico('key'), T('Passwort ändern')),
+      h('button', { class: 'btn ghost', onclick: () => vaultRecoverySetup(p) }, h('span', { html: ICON.shieldlock, style: 'display:grid' }), S.vault.hasRecovery ? T('Wiederherstellung') : T('Wiederherstellung einrichten')),
+      h('button', { class: 'btn ghost', onclick: () => importCsv() }, ico('upload'), T('CSV importieren')),
+      h('button', { class: 'btn ghost', onclick: async () => { const r = await window.api.vault('backup'); if (r.ok) toast(T('Verschlüsseltes Backup gespeichert')); } }, ico('folder'), T('Backup'))));
+  if (!S.vault.hasRecovery) list.before(h('div', { class: 'vhint', onclick: () => vaultRecoverySetup(p) }, h('span', { html: ICON.shieldlock, style: 'display:grid;color:var(--accent)' }), h('span', {}, T('Richte eine Wiederherstellung ein, falls du dein Master Passwort vergisst.'))));
   elastic(scroller);
   draw(r.items, true);
 }
@@ -902,6 +952,72 @@ function vcard(it) {
         holdButton(T('Löschen'), async () => { await window.api.vault('delete', it.id); card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.9)' }], { duration: 250, fill: 'forwards' }).onfinish = () => renderVault(); }, 900))))));
   return card;
 }
+function vaultSub(p, title, ...kids) {
+  p.innerHTML = '';
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, title)), h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'vbox' }, ...kids))));
+  $('.vbox', p).animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'cubic-bezier(.22,1,.36,1)' });
+}
+function vaultChangePw(p) {
+  const old = h('input', { class: 'field', type: 'password', placeholder: T('Aktuelles Master Passwort') });
+  const pw = h('input', { class: 'field', type: 'password', placeholder: T('Neues Master Passwort (min. 8 Zeichen)') });
+  const pw2 = h('input', { class: 'field', type: 'password', placeholder: T('Nochmal eingeben') });
+  const [m, lab] = meterFor(pw);
+  const go = h('button', { class: 'btn primary', style: 'flex:1', onclick: async () => {
+    if (!old.value) return bad(old); if (pw.value.length < 8) return bad(pw); if (pw.value !== pw2.value) return bad(pw2);
+    const r = await window.api.vault('changePw', { old: old.value, newPw: pw.value });
+    if (!r.ok) return bad(old);
+    burst(go, 18); toast(T('Master Passwort geändert')); renderVault();
+  } }, ico('check'), T('Speichern'));
+  vaultSub(p, T('Master Passwort ändern'), old, pw, m, lab, pw2, h('div', { class: 'vrow' }, h('button', { class: 'btn ghost', onclick: () => renderVault() }, T('Abbrechen')), go));
+  setTimeout(() => old.focus(), 60);
+}
+function vaultRecoverySetup(p) {
+  const QS = ['Wie hieß dein erstes Haustier?', 'In welcher Stadt wurdest du geboren?', 'Wie hieß deine erste Schule?', 'Was war dein erstes Konzert?', 'Eigene Frage…'];
+  const sel = h('div', { class: 'engine-grid', style: 'grid-template-columns:1fr' });
+  const custom = h('input', { class: 'field', placeholder: T('Deine eigene Frage'), style: 'display:none' });
+  let chosen = QS[0];
+  QS.forEach((q, i) => sel.append(h('button', { class: i === 0 ? 'on' : '', style: 'text-align:left;padding:0 12px', onclick: (e) => { chosen = q; $$('button', sel).forEach(b => b.classList.toggle('on', b === e.currentTarget)); custom.style.display = i === QS.length - 1 ? '' : 'none'; if (i === QS.length - 1) custom.focus(); } }, T(q))));
+  const ans = h('input', { class: 'field', type: 'password', placeholder: T('Antwort (Groß/Kleinschreibung egal)') });
+  const go = h('button', { class: 'btn primary', style: 'flex:1', onclick: async () => {
+    const question = chosen === QS[QS.length - 1] ? custom.value.trim() : T(chosen);
+    if (!question) return bad(custom);
+    if (ans.value.trim().length < 3) return bad(ans);
+    const r = await window.api.vault('setupRecovery', { question, answer: ans.value });
+    if (!r.ok) return bad(ans);
+    S.vault.hasRecovery = true; S.vault.question = question;
+    showRecoveryCode(p, r.code);
+  } }, ico('check'), T('Code erstellen'));
+  vaultSub(p, T('Wiederherstellung einrichten'),
+    h('p', { style: 'margin:0;color:var(--muted);font-size:12px;line-height:1.45' }, T('Falls du dein Master Passwort vergisst, kannst du den Tresor mit einem Wiederherstellungscode UND der Antwort auf eine Sicherheitsfrage zurücksetzen. Nimm eine Antwort, die niemand über dich im Internet findet.')),
+    sel, custom, ans,
+    S.vault.hasRecovery ? holdButton(T('Wiederherstellung entfernen (halten)'), async () => { await window.api.vault('removeRecovery'); S.vault.hasRecovery = false; toast(T('Wiederherstellung entfernt')); renderVault(); }) : null,
+    h('div', { class: 'vrow' }, h('button', { class: 'btn ghost', onclick: () => renderVault() }, T('Abbrechen')), go));
+}
+function showRecoveryCode(p, code) {
+  const codeEl = h('div', { class: 'reccode' }, code);
+  const ok = h('button', { class: 'btn primary', style: 'flex:1', disabled: true, onclick: () => renderVault() }, T('Fertig'));
+  const chk = h('input', { type: 'checkbox', onchange: () => { ok.disabled = !chk.checked; } });
+  vaultSub(p, T('Dein Wiederherstellungscode'),
+    h('p', { style: 'margin:0;color:var(--muted);font-size:12px;line-height:1.45' }, T('Schreib ihn auf oder speicher ihn an einem sicheren Ort. Er wird nur dieses eine Mal angezeigt.')),
+    codeEl,
+    h('button', { class: 'btn', onclick: (e) => { navigator.clipboard.writeText(code); burst(e.currentTarget, 10); toast(T('Code kopiert')); } }, ico('copy'), T('Kopieren')),
+    h('label', { class: 'chkrow' }, chk, h('span', {}, T('Ich habe den Code sicher gespeichert'))),
+    h('div', { class: 'vrow' }, ok));
+  burst(codeEl, 20);
+}
+function importCsv() {
+  const inp = h('input', { type: 'file', accept: '.csv,text/csv', style: 'display:none' });
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return toast(T('Datei ist zu groß'));
+    const text = await f.text();
+    const r = await window.api.vault('importCsv', text);
+    toast(r.ok ? T('{0} Passwörter importiert', r.added) : T('Format nicht erkannt'));
+    if (r.ok) renderVault();
+    inp.remove();
+  };
+  document.body.append(inp); inp.click();
+}
 async function vaultForm(p, it) {
   const curHost = hostOf(S.tabs.get(S.active)?.url || '');
   const site = h('input', { class: 'field', placeholder: T('Seite, z. B. github.com'), value: it ? it.site : (curHost && !curHost.includes('newtab') ? curHost : '') });
@@ -928,6 +1044,28 @@ async function vaultForm(p, it) {
 }
 
 /* ---------- password offer infobar ---------- */
+const PERM_NAMES = { camera: 'Kamera', mic: 'Mikrofon', 'camera+mic': 'Kamera und Mikrofon', geolocation: 'Standort', notifications: 'Benachrichtigungen', 'clipboard-read': 'Zwischenablage lesen', 'display-capture': 'Bildschirm teilen', midi: 'MIDI Geräte', midiSysex: 'MIDI Geräte', 'idle-detection': 'Aktivität erkennen', 'window-management': 'Fensterverwaltung', 'storage-access': 'Cookies von Drittanbietern', 'top-level-storage-access': 'Cookies von Drittanbietern', 'speaker-selection': 'Lautsprecher wählen', keyboardLock: 'Tastatur sperren' };
+function showPermRequest(pr) {
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const remember = h('input', { type: 'checkbox', checked: true });
+  const done = (allow) => {
+    window.api.answerPerm(pr.id, allow, remember.checked);
+    body.classList.remove('info'); syncLayout();
+    if (S.cred) setTimeout(() => showCredOffer(S.cred), 300);
+  };
+  const msg = h('span', { class: 'msg' });
+  const parts = T('{0} möchte {1} nutzen', '\u0000', '\u0001').split(/(\u0000|\u0001)/);
+  for (const part of parts) {
+    if (part === '\u0000') msg.append(h('b', {}, pr.origin.replace(/^https:\/\//, '')));
+    else if (part === '\u0001') msg.append(h('b', {}, T(PERM_NAMES[pr.key] || pr.key)));
+    else msg.append(part);
+  }
+  bar.append(h('span', { class: 'ico', html: ICON.shieldlock }), msg,
+    h('label', { class: 'chkrow small' }, remember, h('span', {}, T('Merken'))),
+    h('button', { class: 'btn ghost press', onclick: () => done(false) }, T('Blockieren')),
+    h('button', { class: 'btn primary press', onclick: () => done(true) }, T('Erlauben')));
+  body.classList.add('info'); syncLayout();
+}
 function showCredOffer(c) {
   S.cred = c;
   const bar = $('#infobar'); bar.innerHTML = '';
@@ -1022,13 +1160,45 @@ async function renderSettings() {
   const c7 = card('globe', T('Sprache'), langs);
   const redT = h('button', { class: 'toggle' + (s.reduceMotion ? ' on' : ''), onclick: async () => { const on = !redT.classList.contains('on'); redT.classList.toggle('on', on); body.classList.toggle('reduce', on); S.settings = await window.api.settings('reduceMotion', on); } });
   const sleepT = h('button', { class: 'toggle' + (s.tabSleep !== false ? ' on' : ''), onclick: async () => { const on = !sleepT.classList.contains('on'); sleepT.classList.toggle('on', on); S.settings = await window.api.settings('tabSleep', on); } });
+  const tog = (key, label, desc, onChange) => {
+    const b = h('button', { class: 'toggle' + (s[key] ? ' on' : ''), onclick: async () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); S.settings = await window.api.settings(key, on); onChange && onChange(on); } });
+    return h('div', { class: 'srow' }, h('div', {}, h('div', {}, label), desc ? h('p', {}, desc) : null), b);
+  };
+  const c9 = card('shieldlock', T('Sicherheit & Datenschutz'),
+    tog('httpsFirst', T('Immer HTTPS versuchen'), T('Unsichere http Links werden automatisch auf https umgestellt, wenn die Seite das kann.')),
+    tog('gpc', T('Seiten bitten, mich nicht zu tracken'), T('Sendet das Global Privacy Control Signal mit.')),
+    tog('keepLogin', T('Angemeldet bleiben'), T('Logins bleiben nach dem Neustart erhalten, verschlüsselt gespeichert.')),
+    tog('clearHistoryOnExit', T('Verlauf beim Schließen löschen'), null),
+    tog('clearCookiesOnExit', T('Cookies beim Schließen löschen'), T('Meldet dich bei allen Seiten ab, wenn du den Browser schließt.')));
+  const permList = h('div', { class: 'permlist' });
+  const drawPerms = () => {
+    permList.innerHTML = '';
+    const entries = Object.entries(S.settings.perms || {}).flatMap(([o, m]) => Object.entries(m).map(([k, v]) => [o, k, v]));
+    if (!entries.length) { permList.append(h('p', {}, T('Noch keine Website hat nach Berechtigungen gefragt.'))); return; }
+    for (const [o, k, v] of entries) {
+      const row = h('div', { class: 'kv' }, h('span', { class: 'v', style: 'font-family:inherit' }, o.replace(/^https:\/\//, '') + ' · ' + T(PERM_NAMES[k] || k)),
+        h('span', { class: 'permstate ' + v }, v === 'allow' ? T('Erlaubt') : T('Blockiert')),
+        h('button', { class: 'mini press', title: T('Entfernen'), onclick: async () => { S.settings = await window.api.settings('permRemove', [o, k]); drawPerms(); } }, ico('x')));
+      permList.append(row);
+    }
+  };
+  drawPerms();
+  const c10 = card('globe', T('Website Berechtigungen'), h('p', {}, T('Kamera, Mikrofon, Standort und Benachrichtigungen werden nur nach deiner Erlaubnis freigegeben.')), permList);
+  const c11 = card('lock', T('Tresor'),
+    h('div', {}, T('Automatisch sperren nach')),
+    segs([[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '60 min'], [0, T('Beim Schließen')]].map(([v, l]) => [String(v), l]), String(s.vaultLock ?? 15), async v => { S.settings = await window.api.settings('vaultLock', +v); }),
+    tog('lockOnSleep', T('Sperren, wenn Windows gesperrt wird'), T('Auch beim Ruhezustand.')));
+  const c12 = card('monitor', T('System'),
+    tog('autostart', T('Mit Windows starten'), null),
+    tog('startMinimized', T('Minimiert starten'), T('Nur beim automatischen Start.')),
+    h('p', {}, T('Strg+Umschalt+N öffnet einen privaten Tab. Der speichert keinen Verlauf und vergisst Cookies, sobald du ihn schließt.')));
   const c8 = card('rocket', T('Leistung'),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Animationen reduzieren')), h('p', {}, T('Spart Leistung auf schwächeren PCs.'))), redT),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Inaktive Tabs schlafen legen')), h('p', {}, T('Tabs, die du 20 Minuten nicht benutzt, geben ihren Speicher frei und laden beim Öffnen neu.'))), sleepT));
   const c5 = card('key', T('Daten & Sicherheit'),
     h('p', {}, T('Verlauf, Lesezeichen und Einstellungen sind auf deinem PC mit Windows Verschlüsselung (DPAPI) an dein Konto gebunden. Passwörter liegen extra im Tresor mit Master Passwort.')),
     holdButton(T('Alle Browserdaten löschen (halten)'), async () => { await window.api.settings('clearAll'); toast(T('Verlauf, Cookies und Cache gelöscht')); }));
-  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c3, c8, c5,
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c9, c10, c11, c3, c12, c8, c5,
     h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} 1.0${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Einstellungen'))), sc);
   elastic(sc);
@@ -1057,6 +1227,7 @@ api.on('blocked', (b) => {
 api.on('dl:update', updateDownload);
 api.on('dl:started', () => { const b = $('#dlBtn'); b.animate([{ transform: 'translateY(-6px)' }, { transform: 'translateY(2px)' }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.34,1.56,.64,1)' }); });
 api.on('cred-offer', showCredOffer);
+api.on('perm-request', showPermRequest);
 api.on('shortcut', shortcut);
 api.on('focus-address', () => setTimeout(() => addr.focus(), 30));
 api.on('win:state', (s) => { body.classList.toggle('maxed', s.maximized); body.classList.toggle('winfull', s.fullscreen); });
