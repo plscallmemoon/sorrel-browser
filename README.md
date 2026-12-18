@@ -13,7 +13,7 @@
   <a href="LICENSE">MIT License</a> · <a href="#deutsch">Deutsch</a>
 </p>
 
-![Sorrel with the settings panel open](docs/overview-dark.png)
+![Sorrel with split view, reader view, a tab group, the sidebar and statistics](docs/overview-features.png)
 
 ## Features
 
@@ -29,6 +29,16 @@
 * **System**: start with Windows, optionally minimised
 * **6 languages**: English (default), Deutsch, Español, Français, 中文, 日本語. Switch any time in the settings, no restart needed
 * **Light on resources**: background tabs are throttled, unused tabs fall asleep after 20 minutes and free their memory, optional *Reduce animations* mode (also follows the Windows setting), no spell check dictionary downloads
+* **Find on page** (Ctrl+F) with match counter, **zoom per site** that is remembered, **mute tabs** from the tab strip
+* **Reader view** (Alt+R) based on Mozilla Readability, shown in a sandboxed frame without scripts
+* **Picture in picture** for any video, **full page screenshots**, **cookie banner** filter lists
+* **Tab groups** with name and colour, **workspaces** with their own tab sets, **split view** with two tabs side by side
+* **Container tabs**: separate cookie jars, e.g. log into a second account in another tab
+* **Sidebar web apps** (WhatsApp, Discord, Spotify and more) with unread badges
+* **Focus mode**: blocks distracting sites for 25, 50 or 90 minutes
+* **Notes per site** and private **time statistics** (stays on your PC)
+* **Tracking parameters** like utm_source or fbclid are removed from links
+* **Installer** with registration as default browser, optional **update check** against GitHub releases
 * Lots of small interruptible animations (tab indicator, morphing icons, hold to confirm, number counters …)
 
 <table>
@@ -42,18 +52,27 @@
   </tr>
 </table>
 
-<p align="center"><img src="docs/security-settings.png" width="320" alt="Security and privacy settings"><br><sub>Security, privacy and site permission settings</sub></p>
+<table>
+  <tr>
+    <td align="center"><img src="docs/overview-dark.png" alt="Settings"><br><sub>Languages, colours and start page</sub></td>
+    <td align="center" width="26%"><img src="docs/security-settings.png" alt="Security and privacy settings"><br><sub>Security and privacy</sub></td>
+    <td align="center" width="26%"><img src="docs/stats.png" alt="Time statistics"><br><sub>Private time statistics</sub></td>
+  </tr>
+</table>
 
 ## Privacy
 
 * No telemetry, no accounts, no analytics.
-* Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days). Everything else is the websites you open and the search engine you choose.
+* Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days) and, if enabled, one update check against the GitHub releases API at startup. Everything else is the websites you open and the search engine you choose.
 * Favicons are taken from the pages you visit. No third party favicon service is used.
 * History, bookmarks and settings are encrypted at rest with Windows DPAPI. Details in [SECURITY.md](SECURITY.md).
 
 ## Download and run
 
-Grab `Sorrel.exe` from the [Releases](../../releases) page. It is a portable build, no installation needed.
+Grab a file from the [Releases](../../releases) page:
+
+* `Sorrel-Setup.exe`: installer (per user, no admin rights). Lets you make Sorrel your default browser.
+* `Sorrel.exe`: portable build, no installation needed.
 
 > The exe is not code signed, so Windows SmartScreen may warn you the first time. Click **More info** and **Run anyway**, or build it yourself from source.
 
@@ -67,7 +86,7 @@ cd sorrel-browser
 npm install
 npm start          # run in development
 npm run dist       # build dist/Sorrel.exe (portable)
-npm run dist:installer   # optional: NSIS installer
+npm run dist:installer   # installer: dist/Sorrel-Setup.exe (NSIS, no wine needed)
 ```
 
 The Windows build also works from Linux or macOS (no wine needed).
@@ -95,6 +114,9 @@ All strings live in [`ui/i18n.js`](ui/i18n.js) (copied to `pages/i18n.js`). To a
 | Ctrl+L | Focus address bar |
 | Ctrl+R or F5 | Reload |
 | Ctrl+D | Bookmark page |
+| Ctrl+F | Find on page |
+| Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
+| Alt+R | Reader view |
 | Ctrl+H / Ctrl+J | History / downloads |
 | Alt+← / Alt+→ | Back / forward |
 | F11 | Fullscreen |
@@ -124,7 +146,7 @@ Third party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 
 Sorrel ist ein kleiner Desktop Browser für Windows mit eingebautem Werbeblocker, verschlüsseltem Passwort Tresor und frei wählbaren Farben. Die Oberfläche startet auf Englisch und kann in den Einstellungen auf Deutsch, Spanisch, Französisch, Chinesisch oder Japanisch umgestellt werden.
 
-**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
+**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
 
 **Datenschutz:** Keine Telemetrie, keine Konten. Verlauf, Lesezeichen und Einstellungen werden lokal mit Windows DPAPI verschlüsselt. Der Tresor ist mit deinem Master Passwort verschlüsselt und kann ohne dieses Passwort nicht wiederhergestellt werden.
 

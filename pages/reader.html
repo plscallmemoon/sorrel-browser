@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Reader</title><link rel="stylesheet" href="page.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; background-image: none; }
+  .rbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .rbar .site { font: 12px Mono; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .rbar button { height: 30px; min-width: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); color: var(--text); font: 600 13px Grotesk, sans-serif; cursor: pointer; transition: transform .3s var(--spring), background .2s; }
+  .rbar button:hover { transform: scale(1.08); background: var(--card2); }
+  .rbar button.on { background: var(--accent); color: var(--ink); }
+  iframe { flex: 1; width: 100%; border: 0; background: var(--bg); animation: up .5s var(--soft) both; }
+  #empty { margin: auto; color: var(--muted); }
+</style></head>
+<body class="dark">
+<div class="rbar">
+  <span class="site" id="site"></span>
+  <button id="smaller" title="A-">A−</button><button id="bigger" title="A+">A+</button>
+  <button id="serif">Serif</button>
+  <button id="orig"></button>
+</div>
+<iframe id="f" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+<script src="i18n.js"></script>
+<script src="palette.js"></script>
+<script src="reader.js"></script>
+</body>
+</html>

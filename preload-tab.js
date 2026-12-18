@@ -6,7 +6,10 @@ if (location.protocol === 'app:') {
     data: () => ipcRenderer.invoke('newtab', 'data'),
     search: (q) => ipcRenderer.invoke('newtab', 'search', q),
     removeBookmark: (id) => ipcRenderer.invoke('bm', 'remove', [id]),
-    onRefresh: (fn) => ipcRenderer.on('page:refresh', (e, d) => fn(d))
+    onRefresh: (fn) => ipcRenderer.on('page:refresh', (e, d) => fn(d)),
+    reader: (k) => ipcRenderer.invoke('page', 'reader', k),
+    focus: () => ipcRenderer.invoke('page', 'focus'),
+    focusStop: () => ipcRenderer.invoke('page', 'focusStop')
   });
 } else if (/^https?:$/.test(location.protocol)) {
   // password capture on form submit

@@ -10,10 +10,11 @@ It builds on the following third party software and assets. All of them keep the
 | [Electron](https://github.com/electron/electron) | MIT | Bundles Chromium and Node.js. Their licenses ship with every build as `LICENSE.electron.txt` and `LICENSES.chromium.html`. |
 | [@ghostery/adblocker-electron](https://github.com/ghostery/adblocker) and related `@ghostery/*`, `@remusao/*` packages | MPL-2.0 | Used unmodified as npm dependencies. Source: https://github.com/ghostery/adblocker |
 | [cross-fetch](https://github.com/lquixada/cross-fetch) | MIT | |
+| [@mozilla/readability](https://github.com/mozilla/readability) | Apache-2.0 | Used unmodified for the reader view. |
 | [tldts](https://github.com/remusao/tldts) | MIT | |
 | Other transitive npm dependencies | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0 | Full license texts are included inside `node_modules` and the packaged app. Run `npm ls --omit=dev --all` to list them. |
 
-Build time only (not shipped): electron-builder (MIT), resedit (MIT).
+Build time only (not shipped): electron-builder (MIT), resedit (MIT), NSIS (zlib/libpng license) for the installer.
 
 ## Fonts
 

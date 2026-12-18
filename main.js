@@ -36,7 +36,9 @@ const winBg = () => Palette.palette(settings.accent, settings.theme, settings.ti
 const pageBg = () => Palette.palette(settings.accent, settings.theme, settings.tint).page;
 const pubSettings = () => ({ homepage: settings.homepage, startup: settings.startup, theme: settings.theme, adblock: settings.adblock, accent: settings.accent, tint: settings.tint, search: settings.search, lang: settings.lang, reduceMotion: settings.reduceMotion, tabSleep: settings.tabSleep,
   httpsFirst: settings.httpsFirst, gpc: settings.gpc, keepLogin: settings.keepLogin, clearHistoryOnExit: settings.clearHistoryOnExit, clearCookiesOnExit: settings.clearCookiesOnExit,
-  autostart: settings.autostart, startMinimized: settings.startMinimized, vaultLock: settings.vaultLock, lockOnSleep: settings.lockOnSleep, perms: settings.perms, engines: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
+  autostart: settings.autostart, startMinimized: settings.startMinimized, vaultLock: settings.vaultLock, lockOnSleep: settings.lockOnSleep, perms: settings.perms,
+  cookieBanners: settings.cookieBanners, cleanUrls: settings.cleanUrls, sidebar: settings.sidebar, sidebarApps: settings.sidebarApps, focus: settings.focus, checkUpdates: settings.checkUpdates,
+  workspaces: settings.workspaces.map(w => ({ id: w.id, name: w.name, color: w.color })), currentWs: settings.currentWs, installed: isInstalled(), version: app.getVersion(), engines: Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.name])) });
 const TOP = 88;          // titlebar + toolbar height in the UI
 const M = 8;             // margin around the page card
 const RADIUS = 12;
@@ -78,12 +80,16 @@ function loadAll() {
     accent: BRAND.accent, tint: true, search: BRAND.search, lang: 'en', reduceMotion: false, tabSleep: true,
     httpsFirst: true, gpc: true, keepLogin: true, clearHistoryOnExit: false, clearCookiesOnExit: false,
     autostart: false, startMinimized: false, vaultLock: 15, lockOnSleep: true, perms: {},
+    cookieBanners: true, cleanUrls: true, zoom: {}, groups: {}, lastGroups: [], workspaces: [], currentWs: null,
+    sidebar: true, sidebarApps: null, focus: { sites: ['youtube.com', 'instagram.com', 'tiktok.com', 'twitch.tv', 'reddit.com', 'x.com'], until: 0 },
+    checkUpdates: true,
     bounds: { width: 1320, height: 840 }, lastTabs: []
   });
   bookmarks = load('bookmarks', []);
   history = load('history', []);
   stats = load('stats', { blocked: 0 });
   downloadsList = load('downloads', []);
+  notes = load('notes', {});
   if (!Array.isArray(bookmarks)) bookmarks = [];
   if (!Array.isArray(history)) history = [];
   if (!Array.isArray(downloadsList)) downloadsList = [];
@@ -131,7 +137,9 @@ function createWindow() {
   win.on('leave-full-screen', () => { sendState(); applyLayout(true); });
   win.on('close', () => {
     settings.bounds = Object.assign({}, win.getNormalBounds(), { maximized: win.isMaximized() });
-    settings.lastTabs = orderedTabs().map(id => tabs.get(id).sleeping?.url || tabs.get(id).view.webContents.getURL()).filter(u => u && !u.includes('error.html'));
+    settings.lastGroups = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).group || null);
+    settings.lastTabs = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).sleeping?.url || tabs.get(id).view.webContents.getURL()).filter(u => u && !u.includes('error.html'));
+    saveWorkspace(); saveStats(); save('notes', notes);
     save('settings', settings); save('history', history.slice(0, 5000)); save('bookmarks', bookmarks);
     save('stats', stats); save('downloads', downloadsList.slice(0, 300));
     if (settings.clearHistoryOnExit) { history = []; save('history', []); }
@@ -143,6 +151,8 @@ function createWindow() {
 /* ---------- security helpers ---------- */
 const httpOkHosts = new Set();
 function navigate(wc, url, id) {
+  url = cleanUrl(url);
+  if (focusBlocked(url)) return wc.loadURL(focusPage(url));
   if (settings.httpsFirst && /^http:\/\//i.test(url)) {
     const host = hostOf(url);
     if (host && !httpOkHosts.has(host) && !/^(localhost|127\.|10\.|192\.168\.)/.test(host)) {
@@ -233,39 +243,60 @@ function applyAutostart() {
 let tabOrder = [];
 function orderedTabs() { return tabOrder.filter(id => tabs.has(id)); }
 
-/* ---------- layout of the page card ---------- */
+/* ---------- layout: page card(s), split view and sidebar web app ---------- */
 let anim = null;
+let split = null;            // [leftTabId, rightTabId] or null
+let sideOpen = null;         // id of the open sidebar web app
+const sideViews = new Map(); // sidebar app id -> WebContentsView
+const SIDEW = 420;
+let shown = new Set();       // views currently attached to the window
+function leftOffset() { return (layout.strip || 0) + (sideOpen && !htmlFullscreen ? SIDEW + M : 0); }
 function targetBounds() {
   const [w, h] = win.getContentSize();
   if (htmlFullscreen) return { x: 0, y: 0, width: w, height: h };
   const top = TOP + layout.infobar;
-  return {
-    x: M, y: top,
-    width: Math.max(100, w - M * 2 - curPanel),
-    height: Math.max(100, h - top - M)
-  };
+  const left = leftOffset();
+  return { x: M + left, y: top, width: Math.max(100, w - M * 2 - curPanel - left), height: Math.max(100, h - top - M) };
+}
+function inSplit(id) { return split && split.includes(id) && tabs.has(split[0]) && tabs.has(split[1]); }
+function visibleViews() {
+  const out = [];
+  const area = targetBounds();
+  if (!htmlFullscreen && inSplit(activeId)) {
+    const half = Math.floor((area.width - M) / 2);
+    out.push([tabs.get(split[0]).view, { x: area.x, y: area.y, width: half, height: area.height }]);
+    out.push([tabs.get(split[1]).view, { x: area.x + half + M, y: area.y, width: area.width - half - M, height: area.height }]);
+  } else if (tabs.get(activeId)) out.push([tabs.get(activeId).view, area]);
+  if (sideOpen && sideViews.get(sideOpen) && !htmlFullscreen) {
+    const [, h] = win.getContentSize(); const top = TOP + layout.infobar;
+    out.push([sideViews.get(sideOpen), { x: M + (layout.strip || 0), y: top, width: SIDEW, height: Math.max(100, h - top - M) }]);
+  }
+  return out;
+}
+function placeViews() {
+  if (!win) return;
+  const list = visibleViews();
+  const want = new Set(list.map(([v]) => v));
+  for (const v of shown) if (!want.has(v)) { try { win.contentView.removeChildView(v); } catch {} }
+  for (const [v, b] of list) {
+    if (!shown.has(v)) win.contentView.addChildView(v);
+    v.setBounds(b); v.setBorderRadius(htmlFullscreen ? 0 : RADIUS);
+  }
+  shown = want;
 }
 function applyLayout(instant) {
   if (!win) return;
-  const t = tabs.get(activeId);
-  if (!t) return;
+  send('layout:left', leftOffset());
   const target = layout.panel;
   clearInterval(anim);
-  if (instant || curPanel === target) {
-    curPanel = target;
-    t.view.setBounds(targetBounds());
-    t.view.setBorderRadius(htmlFullscreen ? 0 : RADIUS);
-    return;
-  }
+  if (instant || curPanel === target) { curPanel = target; placeViews(); return; }
   const from = curPanel, start = Date.now(), dur = 240;
   anim = setInterval(() => {
     const k = Math.min(1, (Date.now() - start) / dur);
-    const e = 1 - Math.pow(1 - k, 3);
-    curPanel = Math.round(from + (target - from) * e);
-    const tt = tabs.get(activeId);
-    if (tt) tt.view.setBounds(targetBounds());
+    curPanel = Math.round(from + (target - from) * (1 - Math.pow(1 - k, 3)));
+    placeViews();
     if (k >= 1) clearInterval(anim);
-  }, 12);
+  }, 16);
 }
 
 /* ---------- url helpers ---------- */
@@ -290,17 +321,19 @@ function tabInfo(id) {
     canBack: wc.navigationHistory.canGoBack(), canForward: wc.navigationHistory.canGoForward(),
     favicon: t.favicon || null, blocked: t.blocked || 0,
     bookmarked: bookmarks.some(b => b.url === url),
-    vaultMatches: vaultMatchCount(url), priv: !!t.priv
+    vaultMatches: vaultMatchCount(url), priv: !!t.priv,
+    audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), zoom: Math.round(wc.getZoomFactor() * 100), group: t.group || null, container: t.container || null
   };
 }
 function pushTab(id, extra) { const i = tabInfo(id); if (i && i.sleeping) delete (extra || {}).progress; if (i) send('tab:update', Object.assign(i, extra || {})); }
 
-function createTab(url, activate = true, afterId = null, priv = false) {
+function createTab(url, activate = true, afterId = null, priv = false, opts = {}) {
   if (priv) ensurePrivateSession();
+  if (opts.container) ensureContainerSession(opts.container);
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload-tab.js'),
-      partition: priv ? PRIVATE_PARTITION : undefined, navigateOnDragDrop: false,
+      partition: priv ? PRIVATE_PARTITION : opts.container ? 'persist:container-' + opts.container : undefined, navigateOnDragDrop: false,
       contextIsolation: true, sandbox: true, spellcheck: false, backgroundThrottling: true
     }
   });
@@ -308,12 +341,12 @@ function createTab(url, activate = true, afterId = null, priv = false) {
   view.setBorderRadius(RADIUS);
   const wc = view.webContents;
   const id = wc.id;
-  tabs.set(id, { view, blocked: 0, favicon: null, lastActive: Date.now(), sleeping: null, priv: !!priv, upgraded: null });
+  tabs.set(id, { view, blocked: 0, favicon: null, lastActive: Date.now(), sleeping: null, priv: !!priv, upgraded: null, group: opts.group || null, container: opts.container || null });
   const pos = afterId != null ? tabOrder.indexOf(afterId) : -1;
   if (pos >= 0) tabOrder.splice(pos + 1, 0, id); else tabOrder.push(id);
 
   wc.setWindowOpenHandler(({ url: u, disposition }) => {
-    if (u && u !== 'about:blank' && /^(https?|app):/i.test(u)) createTab(u, disposition !== 'background-tab', id, !!tabs.get(id)?.priv);
+    if (u && u !== 'about:blank' && /^(https?|app):/i.test(u)) createTab(u, disposition !== 'background-tab', id, !!tabs.get(id)?.priv, { container: tabs.get(id)?.container, group: tabs.get(id)?.group });
     return { action: 'deny' };
   });
   wc.on('did-start-loading', () => { tabs.get(id) && (tabs.get(id).blocked = 0); pushTab(id, { progress: 0.12 }); });
@@ -330,7 +363,12 @@ function createTab(url, activate = true, afterId = null, priv = false) {
   });
   // HTTPS first: upgrade plain http navigations, fall back to http if the https version does not work
   const upgrade = (e, u, isMain) => {
-    if (!isMain || !settings.httpsFirst || !/^http:\/\//i.test(u)) return;
+    if (!isMain) return;
+    const cleaned = cleanUrl(u);
+    if (focusBlocked(cleaned)) { e.preventDefault(); wc.loadURL(focusPage(cleaned)); return; }
+    if (cleaned !== u && !/^http:\/\//i.test(cleaned)) { e.preventDefault(); wc.loadURL(cleaned); return; }
+    u = cleaned;
+    if (!settings.httpsFirst || !/^http:\/\//i.test(u)) return;
     const host = hostOf(u); if (!host || httpOkHosts.has(host) || /^(localhost|127\.|10\.|192\.168\.|\[?::1)/.test(host)) return;
     e.preventDefault();
     const https = u.replace(/^http:/i, 'https:');
@@ -350,8 +388,14 @@ function createTab(url, activate = true, afterId = null, priv = false) {
   wc.on('before-input-event', (e, input) => handleKeys(e, input));
   wc.on('context-menu', (e, p) => pageMenu(id, p));
   wc.on('render-process-gone', () => pushTab(id, { crashed: true }));
+  wc.on('audio-state-changed', () => pushTab(id));
+  wc.on('found-in-page', (e, r) => { if (id === activeId || inSplit(id)) send('find:result', { id, active: r.activeMatchOrdinal, total: r.matches, final: r.finalUpdate }); });
+  wc.on('zoom-changed', (e, dir) => setZoom(id, dir === 'in' ? 1 : -1));
+  wc.on('did-navigate', (e, u) => { applySiteZoom(id); checkFocus(id, u); });
+  wc.on('focus', () => { if (inSplit(id) && activeId !== id) { activeId = id; send('tab:active', id); pushTab(id); } });
 
   send('tab:created', Object.assign(tabInfo(id) || { id }, { url, index: tabOrder.indexOf(id) }));
+  if (opts.group) sendGroups();
   navigate(wc, toUrl(url) || NEWTAB, id);
   if (activate || activeId == null) activateTab(id);
   return id;
@@ -362,14 +406,14 @@ function activateTab(id) {
   t.lastActive = Date.now();
   if (t.sleeping) { const sl = t.sleeping; t.sleeping = null; t.view.webContents.loadURL(sl.url); }
   const prevT = tabs.get(activeId); if (prevT) prevT.lastActive = Date.now();
-  const prev = tabs.get(activeId);
   activeId = id;
-  if (prev && prev !== t) win.contentView.removeChildView(prev.view);
-  win.contentView.addChildView(t.view);
+  if (split && !inSplit(id)) { /* leaving the split pair keeps it for later */ }
   applyLayout(true);
+  send('split', inSplit(id) ? split : null);
   send('tab:active', id);
   pushTab(id);
-  if (t.view.webContents.getURL().startsWith(NEWTAB) || !t.view.webContents.getURL()) send('focus-address');
+  const cu = t.view.webContents.getURL();
+  if (!cu || cu === NEWTAB || cu === NEWTAB + 'newtab.html') send('focus-address');
   else t.view.webContents.focus();
 }
 
@@ -382,10 +426,12 @@ function closeTab(id) {
     if (next != null) activateTab(next);
     else activeId = null;
   }
-  win && win.contentView.removeChildView(t.view);
+  if (shown.has(t.view)) { try { win.contentView.removeChildView(t.view); } catch {} shown.delete(t.view); }
+  if (split && split.includes(id)) { split = null; send('split', null); }
   t.view.webContents.close();
   tabs.delete(id);
   tabOrder = tabOrder.filter(x => x !== id);
+  if (t.group) { cleanupGroups(); sendGroups(); }
   if (t.priv && ![...tabs.values()].some(x => x.priv)) clearPrivate();
   send('tab:closed', id);
   if (tabs.size === 0) createTab(settings.homepage || NEWTAB);
@@ -402,6 +448,12 @@ function handleKeys(e, input) {
   else if (c && (k === 'l' || k === 'e')) act = 'address';
   else if (c && k === 'r' || k === 'f5') act = 'reload';
   else if (c && k === 'd') act = 'bookmark';
+  else if (c && k === 'f') act = 'find';
+  else if (c && (k === '+' || k === '=' || k === 'add')) act = 'zoomin';
+  else if (c && (k === '-' || k === 'subtract')) act = 'zoomout';
+  else if (c && k === '0') act = 'zoomreset';
+  else if (input.alt && k === 'r') act = 'reader';
+  else if (k === 'escape' && findOpen) act = 'findclose';
   else if (c && k === 'h') act = 'history';
   else if (c && k === 'j') act = 'downloads';
   else if (c && k === 'tab') act = input.shift ? 'prevtab' : 'nexttab';
@@ -411,7 +463,8 @@ function handleKeys(e, input) {
   else if (k === 'escape' && htmlFullscreen) { tabs.get(activeId)?.view.webContents.executeJavaScript('document.exitFullscreen&&document.exitFullscreen()').catch(() => {}); return; }
   if (!act) return;
   e.preventDefault();
-  if (act === 'address' || act === 'history' || act === 'downloads' || act === 'bookmark') win.webContents.focus();
+  if (act === 'zoomin' || act === 'zoomout' || act === 'zoomreset') { setZoom(activeId, act === 'zoomin' ? 1 : act === 'zoomout' ? -1 : 0); return; }
+  if (act === 'address' || act === 'history' || act === 'downloads' || act === 'bookmark' || act === 'find') win.webContents.focus();
   send('shortcut', act);
 }
 
@@ -475,9 +528,19 @@ async function initAdblock() {
     const fetch = require('cross-fetch');
     const cache = P('adblock-engine.bin');
     try { if (Date.now() - fs.statSync(cache).mtimeMs > 4 * 864e5) fs.unlinkSync(cache); } catch {}
-    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-      path: cache, read: fs.promises.readFile, write: fs.promises.writeFile
-    });
+    const factory = settings.cookieBanners ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking';
+    const cachePath = settings.cookieBanners ? P('adblock-full.bin') : cache;
+    try { if (Date.now() - fs.statSync(cachePath).mtimeMs > 4 * 864e5) fs.unlinkSync(cachePath); } catch {}
+    blocker = await ElectronBlocker[factory](fetch, { path: cachePath, read: fs.promises.readFile, write: fs.promises.writeFile });
+    hookBlocker();
+    if (settings.adblock) { blocker.enableBlockingInSession(session.defaultSession); if (privateSes) blocker.enableBlockingInSession(privateSes); }
+    send('adblock:ready', true);
+  } catch (e) {
+    console.error('adblock', e);
+    setTimeout(initAdblock, 60000);
+  }
+}
+function hookBlocker() {
     blocker.on('request-blocked', (req) => {
       stats.blocked++;
       const t = tabs.get(req.tabId); if (t) t.blocked++;
@@ -486,18 +549,12 @@ async function initAdblock() {
         send('blocked', { total: stats.blocked, tab: tabs.get(activeId)?.blocked || 0 });
       }, 250);
     });
-    if (settings.adblock) { blocker.enableBlockingInSession(session.defaultSession); if (privateSes) blocker.enableBlockingInSession(privateSes); }
-    send('adblock:ready', true);
-  } catch (e) {
-    console.error('adblock', e);
-    setTimeout(initAdblock, 60000);
-  }
 }
 function setAdblock(on) {
   settings.adblock = !!on; persistSettings();
   if (!blocker) return;
   try {
-    for (const ses of [session.defaultSession, privateSes].filter(Boolean)) {
+    for (const ses of [session.defaultSession, privateSes, sidebarSes, ...containerSessions.values()].filter(Boolean)) {
       if (on && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
       if (!on && blocker.isBlockingEnabled(ses)) blocker.disableBlockingInSession(ses);
     }
@@ -629,7 +686,7 @@ function setupIpc() {
   const isPawPage = (e) => (e.senderFrame?.url || '').startsWith('app://');
 
   ipcMain.handle('init', (e) => isUI(e) ? {
-    settings: pubSettings(), brand: { name: BRAND.name, footer: BRAND.footer },
+    settings: pubSettings(), brand: { name: BRAND.name, footer: BRAND.footer, updateRepo: BRAND.updateRepo || null },
     blocked: stats.blocked, maximized: win.isMaximized(), vault: { exists: vaultExists(), unlocked: !!vaultKey },
     downloads: downloadsList.slice(0, 100), platform: process.platform
   } : null);
@@ -637,10 +694,16 @@ function setupIpc() {
   ipcMain.on('ui:ready', (e) => {
     if (!isUI(e)) return;
     const restore = settings.startup === 'restore' && settings.lastTabs?.length ? settings.lastTabs : null;
-    const argUrl = process.argv.slice(1).find(a => /^https?:\/\//i.test(a));
-    if (restore) restore.forEach((u, i) => createTab(u, i === 0));
-    else createTab(settings.homepage || NEWTAB);
+    const argFile = process.argv.slice(1).find(a => /\.html?$/i.test(a) && fs.existsSync(a));
+    const argUrl = process.argv.slice(1).find(a => /^https?:\/\//i.test(a)) || (argFile ? pathToFileURL(argFile).toString() : null);
+    ensureWorkspaces();
+    if (restore) restore.forEach((u, i) => createTab(u, i === 0, null, false, { group: settings.groups[settings.lastGroups?.[i]] ? settings.lastGroups[i] : null }));
+    else { settings.groups = {}; createTab(settings.homepage || NEWTAB); }
+    cleanupGroups(); sendGroups();
     if (argUrl) createTab(argUrl);
+    send('sidebar', pubSidebar()); send('focus', pubFocus());
+    send('workspace', { current: settings.currentWs, list: settings.workspaces.map(w => ({ id: w.id, name: w.name, color: w.color })) });
+    if (updateInfo) send('update', updateInfo);
   });
 
   ipcMain.on('win', (e, a) => {
@@ -678,9 +741,28 @@ function setupIpc() {
     switch (a) {
       case 'new': createTab(arg || settings.homepage || NEWTAB, true, activeId); break;
       case 'newPrivate': createTab(NEWTAB, true, activeId, true); break;
+      case 'menu': tabMenu(id); break;
+      case 'mute': if (wc) { wc.setAudioMuted(!wc.isAudioMuted()); pushTab(id); } break;
+      case 'find': if (wc) { if (arg && arg.text) { findOpen = true; wc.findInPage(arg.text, { forward: arg.forward !== false, findNext: !!arg.next }); } else { findOpen = false; wc.stopFindInPage('clearSelection'); } } break;
+      case 'zoom': setZoom(id ?? activeId, arg); break;
+      case 'reader': openReader(id ?? activeId); break;
+      case 'pip': if (wc) wc.executeJavaScript(PIP_JS, true).then(ok => { if (!ok) send('toast', 'Kein Video gefunden'); }).catch(() => {}); break;
+      case 'screenshot': fullScreenshot(id ?? activeId); break;
+      case 'unsplit': split = null; send('split', null); applyLayout(true); break;
       case 'close': closeTab(id); break;
       case 'activate': activateTab(id); break;
-      case 'order': tabOrder = arg.filter(x => tabs.has(x)); break;
+      case 'order': {
+        tabOrder = arg.filter(x => tabs.has(x));
+        // a dragged tab joins the group it was dropped into, or leaves its group if it was dragged out
+        const o = orderedTabs();
+        o.forEach((tid, i) => {
+          const t = tabs.get(tid), L = tabs.get(o[i - 1])?.group, R = tabs.get(o[i + 1])?.group;
+          if (L && L === R) t.group = L;
+          else if (t.group && L !== t.group && R !== t.group && o.filter(x => tabs.get(x).group === t.group).length > 1) t.group = null;
+        });
+        cleanupGroups(); sendGroups(); o.forEach(x => pushTab(x));
+        break;
+      }
       case 'go': { const u = toUrl(arg); if (u && wc) { navigate(wc, u, id ?? activeId); wc.focus(); } break; }
       case 'back': wc?.navigationHistory.goBack(); break;
       case 'forward': wc?.navigationHistory.goForward(); break;
@@ -689,7 +771,6 @@ function setupIpc() {
       case 'home': wc?.loadURL(settings.homepage || NEWTAB); break;
       case 'focus': wc?.focus(); break;
       case 'duplicate': if (wc) createTab(wc.getURL(), true, id); break;
-      case 'mute': if (wc) { wc.setAudioMuted(!wc.isAudioMuted()); } break;
     }
   });
 
@@ -773,6 +854,9 @@ function setupIpc() {
     if (key === 'reduceMotion') settings.reduceMotion = !!val;
     for (const k of ['httpsFirst', 'gpc', 'keepLogin', 'clearHistoryOnExit', 'clearCookiesOnExit', 'lockOnSleep']) if (key === k) settings[k] = !!val;
     if (key === 'autostart' || key === 'startMinimized') { settings[key] = !!val; applyAutostart(); }
+    for (const k of ['cleanUrls', 'checkUpdates']) if (key === k) settings[k] = !!val;
+    if (key === 'cookieBanners') { settings.cookieBanners = !!val; rebuildBlocker(); }
+    if (key === 'sidebar') { settings.sidebar = !!val; if (!val) sideOpen = null; send('sidebar', pubSidebar()); applyLayout(true); }
     if (key === 'vaultLock') { settings.vaultLock = [0, 5, 15, 30, 60].includes(+val) ? +val : 15; if (vaultKey) touchVault(); }
     if (key === 'permRemove') { const [o, k] = val || []; if (settings.perms[o]) { delete settings.perms[o][k]; if (!Object.keys(settings.perms[o]).length) delete settings.perms[o]; } }
     if (key === 'tabSleep') settings.tabSleep = !!val;
@@ -978,13 +1062,426 @@ function notifyPages() {
   }
 }
 
+/* =====================================================================
+   FEATURES: find, zoom, reader, PiP, screenshots, url cleaning, focus mode,
+   groups, workspaces, split view, containers, sidebar apps, notes, stats,
+   default browser and update check
+   ===================================================================== */
+let findOpen = false;
+let notes = {};
+
+// --- zoom per site ---
+const ZSTEPS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function applySiteZoom(id) {
+  const t = tabs.get(id); if (!t) return;
+  const wc = t.view.webContents; const h = hostOf(wc.getURL());
+  const z = (h && settings.zoom[h]) || 1;
+  if (Math.abs(wc.getZoomFactor() - z) > 0.001) wc.setZoomFactor(z);
+}
+function setZoom(id, dir) {
+  const t = tabs.get(id); if (!t) return;
+  const wc = t.view.webContents; const h = hostOf(wc.getURL());
+  let z = wc.getZoomFactor();
+  if (dir === 0) z = 1;
+  else { const i = ZSTEPS.findIndex(x => x >= z - 0.001); z = ZSTEPS[Math.max(0, Math.min(ZSTEPS.length - 1, (i < 0 ? ZSTEPS.length - 1 : i) + dir))]; }
+  wc.setZoomFactor(z);
+  if (h) { if (z === 1) delete settings.zoom[h]; else settings.zoom[h] = z; persistSettings(); }
+  pushTab(id);
+}
+
+// --- remove tracking parameters from links (utm_*, fbclid, gclid ...) ---
+const TRACK_PARAMS = /^(utm_[a-z_]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|mc_cid|mc_eid|igshid|yclid|_hsenc|_hsmi|mkt_tok|oly_anon_id|oly_enc_id|vero_id|ref_src|si)$/i;
+function cleanUrl(u) {
+  if (!settings.cleanUrls || !/^https?:/i.test(u)) return u;
+  try {
+    const url = new URL(u); let changed = false;
+    for (const k of [...url.searchParams.keys()]) {
+      if (TRACK_PARAMS.test(k) && !(k === 'si' && !/(youtube|youtu\.be|spotify)/.test(url.hostname))) { url.searchParams.delete(k); changed = true; }
+    }
+    return changed ? url.toString() : u;
+  } catch { return u; }
+}
+
+// --- focus mode ---
+function focusActive() { return settings.focus && settings.focus.until > Date.now(); }
+function focusBlocked(u) {
+  if (!focusActive() || !/^https?:/i.test(u)) return false;
+  const h = hostOf(u);
+  return (settings.focus.sites || []).some(s => h === s || h.endsWith('.' + s));
+}
+const focusPage = (u) => 'app://newtab/focus.html?u=' + encodeURIComponent(u) + '&until=' + settings.focus.until;
+function checkFocus(id, u) { const t = tabs.get(id); if (t && focusBlocked(u)) t.view.webContents.loadURL(focusPage(u)); }
+let focusTimer = null;
+function startFocus(minutes) {
+  settings.focus.until = minutes > 0 ? Date.now() + minutes * 60000 : 0; persistSettings();
+  clearTimeout(focusTimer);
+  if (minutes > 0) {
+    focusTimer = setTimeout(() => { settings.focus.until = 0; persistSettings(); send('focus', pubFocus()); }, minutes * 60000);
+    for (const [id, t] of tabs) if (!t.sleeping) checkFocus(id, t.view.webContents.getURL());
+  }
+  send('focus', pubFocus());
+}
+const pubFocus = () => ({ sites: settings.focus.sites, until: focusActive() ? settings.focus.until : 0 });
+
+// --- reader view (Mozilla Readability, Apache-2.0) ---
+let READABILITY = null;
+const readerStore = new Map();
+async function openReader(id) {
+  const t = tabs.get(id); if (!t) return;
+  const wc = t.view.webContents; const url = wc.getURL();
+  if (!/^https?:/i.test(url)) return send('toast', 'Leseansicht geht hier nicht');
+  if (!READABILITY) READABILITY = fs.readFileSync(require.resolve('@mozilla/readability/Readability.js'), 'utf8');
+  try {
+    const art = await wc.executeJavaScriptInIsolatedWorld(1234, [{ code: `(function(){ ${READABILITY}; try { var a = new Readability(document.cloneNode(true), { charThreshold: 300 }).parse(); return a && { title: a.title, byline: a.byline, site: a.siteName, content: a.content, length: a.length, lang: document.documentElement.lang }; } catch (e) { return null; } })()` }]);
+    if (!art || !art.content || art.length < 200) return send('toast', 'Kein Artikel gefunden');
+    const key = uid(); art.url = url;
+    readerStore.set(key, art); if (readerStore.size > 20) readerStore.delete(readerStore.keys().next().value);
+    wc.loadURL('app://newtab/reader.html?k=' + key + '#' + encodeURIComponent(url));
+  } catch (e) { console.error(e); send('toast', 'Kein Artikel gefunden'); }
+}
+
+// --- picture in picture: biggest playing video on the page ---
+const PIP_JS = `(async () => {
+  const vids = [...document.querySelectorAll('video')].filter(v => v.readyState > 0);
+  if (!vids.length) return false;
+  vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
+  const v = vids.find(x => !x.paused) || vids[0];
+  try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else { v.disablePictureInPicture = false; await v.requestPictureInPicture(); } return true; } catch (e) { return false; }
+})()`;
+
+// --- full page screenshot via the DevTools protocol ---
+async function fullScreenshot(id) {
+  const t = tabs.get(id); if (!t) return;
+  const wc = t.view.webContents; const dbg = wc.debugger;
+  try {
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    const m = await dbg.sendCommand('Page.getLayoutMetrics');
+    const size = m.cssContentSize || m.contentSize;
+    const width = Math.ceil(Math.min(size.width, 4000)), height = Math.ceil(Math.min(size.height, 16000));
+    const shot = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
+    const name = (hostOf(wc.getURL()) || 'page').replace(/[^a-z0-9.-]/gi, '_') + '-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+    const dir = path.join(app.getPath('pictures'), BRAND.name); fs.mkdirSync(dir, { recursive: true });
+    const file = uniquePath(dir, name);
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    send('shot', { path: file });
+  } catch (e) { console.error(e); send('toast', 'Screenshot fehlgeschlagen'); }
+  finally { try { dbg.detach(); } catch {} }
+}
+
+// --- container tabs: own cookie jar per container, e.g. a second account ---
+const CONTAINERS = { work: '#6FA8DC', private2: '#C27BA0', shop: '#E69138', fun: '#93C47D' };
+const containerSessions = new Map();
+function ensureContainerSession(name) {
+  if (containerSessions.has(name)) return containerSessions.get(name);
+  const ses = session.fromPartition('persist:container-' + name);
+  ses.protocol.handle('app', appProtocol);
+  setupSession(ses); initDownloads(ses);
+  if (blocker && settings.adblock) try { blocker.enableBlockingInSession(ses); } catch {}
+  containerSessions.set(name, ses);
+  return ses;
+}
+
+// --- tab groups ---
+const GROUP_COLORS = ['#F5B5C5', '#A7C7E7', '#8FB996', '#C9B6F2', '#F7C98B', '#F49C8B', '#8ED1C6', '#BDBDBD'];
+function newGroup() {
+  const n = Object.keys(settings.groups).length;
+  const gid = uid().slice(0, 8);
+  settings.groups[gid] = { name: T('Gruppe {0}', n + 1), color: GROUP_COLORS[n % GROUP_COLORS.length], collapsed: false };
+  persistSettings(); return gid;
+}
+function setTabGroup(id, gid) {
+  const t = tabs.get(id); if (!t) return;
+  t.group = gid || null;
+  if (gid) { // keep the group together in the tab strip
+    const members = orderedTabs().filter(x => x !== id && tabs.get(x).group === gid);
+    if (members.length) { tabOrder = tabOrder.filter(x => x !== id); tabOrder.splice(tabOrder.indexOf(members[members.length - 1]) + 1, 0, id); }
+  }
+  cleanupGroups(); sendGroups(); pushTab(id);
+}
+function cleanupGroups() {
+  const used = new Set([...tabs.values()].map(t => t.group).filter(Boolean));
+  for (const g of Object.keys(settings.groups)) if (!used.has(g)) delete settings.groups[g];
+  persistSettings();
+}
+function sendGroups() { send('groups', { groups: settings.groups, order: orderedTabs(), members: Object.fromEntries(orderedTabs().map(id => [id, tabs.get(id).group])) }); }
+
+function tabMenu(id) {
+  const t = tabs.get(id); if (!t || !win) return;
+  const wc = t.view.webContents;
+  const groupItems = Object.entries(settings.groups).filter(([g]) => g !== t.group).map(([g, v]) => ({ label: v.name, click: () => setTabGroup(id, g) }));
+  const containerItems = Object.keys(CONTAINERS).map(c => ({ label: T('Container: {0}', T('container.' + c)), click: () => createTab(wc.getURL(), true, id, false, { container: c }) }));
+  const items = [
+    { label: T('Neuer Tab rechts'), click: () => createTab(NEWTAB, true, id) },
+    { label: T('Duplizieren'), click: () => createTab(wc.getURL(), true, id, t.priv, { container: t.container, group: t.group }) },
+    { label: wc.isAudioMuted() ? T('Ton an') : T('Stummschalten'), click: () => { wc.setAudioMuted(!wc.isAudioMuted()); pushTab(id); } },
+    { type: 'separator' },
+    { label: T('Zu neuer Gruppe'), click: () => setTabGroup(id, newGroup()) },
+    ...(groupItems.length ? [{ label: T('Zu Gruppe hinzufügen'), submenu: groupItems }] : []),
+    ...(t.group ? [{ label: T('Aus Gruppe entfernen'), click: () => setTabGroup(id, null) }] : []),
+    { type: 'separator' },
+    ...(inSplit(id) ? [{ label: T('Split View beenden'), click: () => { split = null; send('split', null); applyLayout(true); } }]
+      : [{ label: T('Mit aktuellem Tab nebeneinander'), enabled: id !== activeId, click: () => { split = [activeId, id]; activeId = split[0]; applyLayout(true); send('split', split); send('tab:active', activeId); } }]),
+    { label: T('In Container öffnen'), enabled: !t.priv, submenu: containerItems },
+    { label: T('In Arbeitsbereich verschieben'), enabled: settings.workspaces.length > 1, submenu: settings.workspaces.filter(w => w.id !== settings.currentWs).map(w => ({ label: w.name, click: () => { w.tabs.push(wc.getURL()); persistSettings(); closeTab(id); } })) },
+    { type: 'separator' },
+    { label: T('Andere Tabs schließen'), click: () => orderedTabs().filter(x => x !== id).forEach(closeTab) },
+    { label: T('Tabs rechts schließen'), click: () => { const o = orderedTabs(); o.slice(o.indexOf(id) + 1).forEach(closeTab); } },
+    { label: T('Tab schließen'), click: () => closeTab(id) }
+  ];
+  Menu.buildFromTemplate(items).popup({ window: win });
+}
+function groupMenu(gid) {
+  const g = settings.groups[gid]; if (!g || !win) return;
+  Menu.buildFromTemplate([
+    { label: g.collapsed ? T('Aufklappen') : T('Einklappen'), click: () => { g.collapsed = !g.collapsed; persistSettings(); sendGroups(); } },
+    { label: T('Farbe'), submenu: GROUP_COLORS.map((c, i) => ({ label: T('Farbe {0}', i + 1) + (c === g.color ? '  ✓' : ''), click: () => { g.color = c; persistSettings(); sendGroups(); } })) },
+    { label: T('Neuer Tab in Gruppe'), click: () => { const nid = createTab(NEWTAB, true, orderedTabs().filter(x => tabs.get(x).group === gid).pop()); setTabGroup(nid, gid); } },
+    { type: 'separator' },
+    { label: T('Gruppe auflösen'), click: () => { for (const t of tabs.values()) if (t.group === gid) t.group = null; cleanupGroups(); sendGroups(); orderedTabs().forEach(x => pushTab(x)); } },
+    { label: T('Gruppe schließen'), click: () => orderedTabs().filter(x => tabs.get(x).group === gid).forEach(closeTab) }
+  ]).popup({ window: win });
+}
+
+// --- workspaces: whole tab sets you can switch between ---
+function ensureWorkspaces() {
+  if (!settings.workspaces.length) settings.workspaces = [{ id: 'ws-main', name: T('Standard'), color: GROUP_COLORS[1], tabs: [] }];
+  if (!settings.workspaces.some(w => w.id === settings.currentWs)) settings.currentWs = settings.workspaces[0].id;
+}
+function saveWorkspace() {
+  const ws = settings.workspaces.find(w => w.id === settings.currentWs); if (!ws) return;
+  ws.tabs = orderedTabs().filter(id => !tabs.get(id).priv).map(id => tabs.get(id).sleeping?.url || tabs.get(id).view.webContents.getURL()).filter(u => u && !u.includes('error.html'));
+}
+function switchWorkspace(wsId) {
+  if (wsId === settings.currentWs) return;
+  const target = settings.workspaces.find(w => w.id === wsId); if (!target) return;
+  saveWorkspace();
+  settings.currentWs = wsId; persistSettings();
+  const old = orderedTabs();
+  const urls = target.tabs.length ? target.tabs : [settings.homepage || NEWTAB];
+  urls.forEach((u, i) => createTab(u, i === 0));
+  old.forEach(id => closeTabQuiet(id));
+  send('workspace', { current: wsId, list: settings.workspaces.map(w => ({ id: w.id, name: w.name, color: w.color })) });
+}
+function closeTabQuiet(id) {
+  const t = tabs.get(id); if (!t) return;
+  if (shown.has(t.view)) { try { win.contentView.removeChildView(t.view); } catch {} shown.delete(t.view); }
+  t.view.webContents.close(); tabs.delete(id); tabOrder = tabOrder.filter(x => x !== id); send('tab:closed', id);
+}
+function workspaceMenu() {
+  ensureWorkspaces();
+  Menu.buildFromTemplate([
+    ...settings.workspaces.map(w => ({ label: w.name, type: 'radio', checked: w.id === settings.currentWs, click: () => switchWorkspace(w.id) })),
+    { type: 'separator' },
+    { label: T('Neuer Arbeitsbereich'), click: () => { const w = { id: 'ws-' + uid().slice(0, 8), name: T('Bereich {0}', settings.workspaces.length + 1), color: GROUP_COLORS[settings.workspaces.length % GROUP_COLORS.length], tabs: [] }; settings.workspaces.push(w); switchWorkspace(w.id); } },
+    { label: T('Arbeitsbereiche verwalten…'), click: () => send('open-panel', 'settings') }
+  ]).popup({ window: win });
+}
+
+// --- sidebar web apps ---
+const DEFAULT_APPS = [
+  { id: 'whatsapp', name: 'WhatsApp', url: 'https://web.whatsapp.com/' },
+  { id: 'discord', name: 'Discord', url: 'https://discord.com/app' },
+  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com/' }
+];
+const APP_PRESETS = [
+  ...DEFAULT_APPS,
+  { id: 'telegram', name: 'Telegram', url: 'https://web.telegram.org/' },
+  { id: 'ytmusic', name: 'YouTube Music', url: 'https://music.youtube.com/' },
+  { id: 'twitchchat', name: 'Twitch', url: 'https://www.twitch.tv/' },
+  { id: 'gmail', name: 'Gmail', url: 'https://mail.google.com/' },
+  { id: 'notion', name: 'Notion', url: 'https://www.notion.so/' },
+  { id: 'calendar', name: 'Google Calendar', url: 'https://calendar.google.com/' }
+];
+const sideApps = () => settings.sidebarApps || DEFAULT_APPS;
+function sideView(appId) {
+  if (sideViews.has(appId)) return sideViews.get(appId);
+  const a = sideApps().find(x => x.id === appId); if (!a) return null;
+  ensureSidebarSession();
+  const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-tab.js'), contextIsolation: true, sandbox: true, spellcheck: false, partition: 'persist:sidebar' } });
+  v.setBackgroundColor(pageBg()); v.setBorderRadius(RADIUS);
+  const wc = v.webContents;
+  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) createTab(url, true); return { action: 'deny' }; });
+  wc.on('page-favicon-updated', (e, f) => { a.favicon = f[0]; send('sidebar', pubSidebar()); });
+  wc.on('page-title-updated', () => { send('sidebar', pubSidebar()); });
+  wc.on('before-input-event', (e, input) => handleKeys(e, input));
+  wc.on('context-menu', (e, p) => { if (p.isEditable) Menu.buildFromTemplate([{ role: 'cut', label: T('Ausschneiden') }, { role: 'copy', label: T('Kopieren') }, { role: 'paste', label: T('Einfügen ') }]).popup({ window: win }); });
+  // a chrome like user agent, some web apps refuse "Electron"
+  wc.setUserAgent(wc.getUserAgent().replace(/\s*Electron\/\S+/, '').replace(/\s*\S+\/[\d.]+(?= Chrome)/, ''));
+  wc.loadURL(a.url);
+  sideViews.set(appId, v);
+  return v;
+}
+let sidebarSes = null;
+function ensureSidebarSession() {
+  if (sidebarSes) return;
+  sidebarSes = session.fromPartition('persist:sidebar');
+  setupSession(sidebarSes);
+  if (blocker && settings.adblock) try { blocker.enableBlockingInSession(sidebarSes); } catch {}
+}
+const pubSidebar = () => ({ enabled: settings.sidebar !== false, open: sideOpen, apps: sideApps().map(a => ({ id: a.id, name: a.name, url: a.url, favicon: a.favicon || null, unread: sideUnread(a.id) })) });
+function sideUnread(appId) { const v = sideViews.get(appId); if (!v) return 0; const m = /\((\d+)\)/.exec(v.webContents.getTitle() || ''); return m ? +m[1] : 0; }
+function toggleSide(appId) {
+  sideOpen = sideOpen === appId ? null : appId;
+  if (sideOpen) sideView(sideOpen);
+  applyLayout(true); send('sidebar', pubSidebar());
+  if (sideOpen) sideViews.get(sideOpen)?.webContents.focus();
+}
+function sideMenu(appId) {
+  const a = sideApps().find(x => x.id === appId);
+  Menu.buildFromTemplate([
+    { label: T('Neu laden'), enabled: sideViews.has(appId), click: () => sideViews.get(appId)?.webContents.reload() },
+    { label: T('In Tab öffnen'), click: () => createTab(a.url, true) },
+    { type: 'separator' },
+    { label: T('Aus Seitenleiste entfernen'), click: () => {
+      settings.sidebarApps = sideApps().filter(x => x.id !== appId); persistSettings();
+      const v = sideViews.get(appId); if (v) { if (shown.has(v)) { win.contentView.removeChildView(v); shown.delete(v); } v.webContents.close(); sideViews.delete(appId); }
+      if (sideOpen === appId) sideOpen = null; applyLayout(true); send('sidebar', pubSidebar());
+    } }
+  ]).popup({ window: win });
+}
+function sideAddMenu() {
+  const have = new Set(sideApps().map(a => a.url));
+  const cur = tabs.get(activeId)?.view.webContents;
+  const add = (a) => { settings.sidebarApps = [...sideApps(), a]; persistSettings(); send('sidebar', pubSidebar()); toggleSide(a.id); };
+  Menu.buildFromTemplate([
+    ...(cur && /^https:/.test(cur.getURL()) ? [{ label: T('Aktuelle Seite hinzufügen'), click: () => add({ id: 'app-' + uid().slice(0, 6), name: cur.getTitle() || hostOf(cur.getURL()), url: cur.getURL() }) }, { type: 'separator' }] : []),
+    ...APP_PRESETS.filter(a => !have.has(a.url)).map(a => ({ label: a.name, click: () => add({ ...a, id: a.id + '-' + uid().slice(0, 4) }) }))
+  ]).popup({ window: win });
+}
+
+// --- notes per site ---
+function noteKey(u) { return /^https?:/i.test(u) ? hostOf(u) || '' : ''; }
+
+// --- time per site statistics ---
+const dayKey = (d = new Date()) => d.toISOString().slice(0, 10);
+let statsDirty = false;
+function trackTime() {
+  if (!win || !win.isFocused() || win.isMinimized()) return;
+  const t = tabs.get(activeId); if (!t || t.priv) return;
+  const u = t.view.webContents.getURL(); if (!/^https?:/i.test(u)) return;
+  const h = hostOf(u); if (!h) return;
+  stats.time = stats.time || {}; const d = dayKey();
+  stats.time[d] = stats.time[d] || {}; stats.time[d][h] = (stats.time[d][h] || 0) + 5;
+  statsDirty = true;
+}
+function saveStats() {
+  if (!stats.time) return;
+  const keep = new Set([...Array(30)].map((_, i) => dayKey(new Date(Date.now() - i * 864e5))));
+  for (const d of Object.keys(stats.time)) if (!keep.has(d)) delete stats.time[d];
+  save('stats', stats); statsDirty = false;
+}
+
+// --- installed version: default browser + update check ---
+function isInstalled() { return app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE && process.platform === 'win32'; }
+function makeDefaultBrowser() {
+  try { app.setAsDefaultProtocolClient('http'); app.setAsDefaultProtocolClient('https'); } catch {}
+  shell.openExternal('ms-settings:defaultapps?registeredAppUser=' + encodeURIComponent(BRAND.name));
+}
+let updateInfo = null;
+async function checkForUpdate(manual) {
+  if (!BRAND.updateRepo || (!settings.checkUpdates && !manual)) return null;
+  try {
+    const r = await net.fetch(`https://api.github.com/repos/${BRAND.updateRepo}/releases/latest`, { headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': BRAND.name } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const latest = String(j.tag_name || '').replace(/^v/, '');
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; };
+    updateInfo = newer(latest, app.getVersion()) ? { version: latest, url: j.html_url } : null;
+    if (updateInfo) send('update', updateInfo);
+    return updateInfo || { none: true };
+  } catch { return null; }
+}
+
+// --- cookie banner filters: switch between "ads + tracking" and "full" (includes cookie notice lists) ---
+async function rebuildBlocker() {
+  if (!blocker) return;
+  const { ElectronBlocker } = require('@ghostery/adblocker-electron'); const fetch = require('cross-fetch');
+  const sessions = [session.defaultSession, privateSes, sidebarSes, ...containerSessions.values()].filter(Boolean);
+  for (const ses of sessions) try { if (blocker.isBlockingEnabled(ses)) blocker.disableBlockingInSession(ses); } catch {}
+  const cache = P(settings.cookieBanners ? 'adblock-full.bin' : 'adblock-engine.bin');
+  const factory = settings.cookieBanners ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking';
+  try {
+    blocker = await ElectronBlocker[factory](fetch, { path: cache, read: fs.promises.readFile, write: fs.promises.writeFile });
+    hookBlocker();
+    if (settings.adblock) for (const ses of sessions) try { blocker.enableBlockingInSession(ses); } catch {}
+  } catch (e) { console.error(e); }
+}
+
+function toolsMenu() {
+  const wc = tabs.get(activeId)?.view.webContents; const web = wc && /^https?:/.test(wc.getURL());
+  Menu.buildFromTemplate([
+    { label: T('Leseansicht') + '\tAlt+R', enabled: !!web, click: () => openReader(activeId) },
+    { label: T('Bild in Bild'), enabled: !!web, click: () => wc.executeJavaScript(PIP_JS, true).then(ok => { if (!ok) send('toast', 'Kein Video gefunden'); }).catch(() => {}) },
+    { label: T('Screenshot der ganzen Seite'), enabled: !!web, click: () => fullScreenshot(activeId) },
+    { label: T('Auf der Seite suchen') + '\tCtrl+F', click: () => { win.webContents.focus(); send('shortcut', 'find'); } },
+    { type: 'separator' },
+    { label: T('Zoom'), submenu: [
+      { label: T('Vergrößern') + '\tCtrl++', click: () => setZoom(activeId, 1) },
+      { label: T('Verkleinern') + '\tCtrl+-', click: () => setZoom(activeId, -1) },
+      { label: T('Zurücksetzen') + '\tCtrl+0', click: () => setZoom(activeId, 0) }] },
+    { label: T('Fokus Modus'), submenu: [
+      ...[25, 50, 90].map(m => ({ label: T('{0} Minuten', m), click: () => startFocus(m) })),
+      { label: T('Beenden'), enabled: focusActive(), click: () => startFocus(0) }] },
+    { type: 'separator' },
+    { label: T('Privater Tab') + '\tCtrl+Shift+N', click: () => createTab(NEWTAB, true, activeId, true) },
+    { label: T('Neuer Container Tab'), submenu: Object.keys(CONTAINERS).map(c => ({ label: T('container.' + c), click: () => createTab(NEWTAB, true, activeId, false, { container: c }) })) },
+    { label: T('Arbeitsbereiche'), click: () => workspaceMenu() },
+    { type: 'separator' },
+    { label: T('Notizen zu dieser Seite'), click: () => send('open-panel', 'notes') },
+    { label: T('Statistik'), click: () => send('open-panel', 'stats') }
+  ]).popup({ window: win });
+}
+function setupFeatureIpc() {
+  const isUI = (e) => win && e.sender === win.webContents;
+  ipcMain.handle('feat', async (e, a, arg) => {
+    if (!isUI(e)) return null;
+    switch (a) {
+      case 'toolsMenu': toolsMenu(); return true;
+      case 'groupMenu': groupMenu(arg); return true;
+      case 'groupRename': if (settings.groups[arg.id]) { settings.groups[arg.id].name = String(arg.name || '').slice(0, 40) || settings.groups[arg.id].name; persistSettings(); sendGroups(); } return true;
+      case 'groupToggle': if (settings.groups[arg]) { settings.groups[arg].collapsed = !settings.groups[arg].collapsed; persistSettings(); sendGroups(); } return true;
+      case 'groups': sendGroups(); return true;
+      case 'wsMenu': workspaceMenu(); return true;
+      case 'wsRename': { const w = settings.workspaces.find(x => x.id === arg.id); if (w) { w.name = String(arg.name || '').slice(0, 30) || w.name; persistSettings(); } return pubSettings(); }
+      case 'wsDelete': { if (settings.workspaces.length < 2) return pubSettings(); if (arg === settings.currentWs) switchWorkspace(settings.workspaces.find(w => w.id !== arg).id); settings.workspaces = settings.workspaces.filter(w => w.id !== arg); persistSettings(); return pubSettings(); }
+      case 'wsAdd': { ensureWorkspaces(); settings.workspaces.push({ id: 'ws-' + uid().slice(0, 8), name: T('Bereich {0}', settings.workspaces.length + 1), color: GROUP_COLORS[settings.workspaces.length % GROUP_COLORS.length], tabs: [] }); persistSettings(); return pubSettings(); }
+      case 'sidebar': return pubSidebar();
+      case 'sideToggle': toggleSide(arg); return true;
+      case 'sideMenu': sideMenu(arg); return true;
+      case 'sideAdd': sideAddMenu(); return true;
+      case 'focusStart': startFocus(+arg || 0); return pubFocus();
+      case 'focusSites': settings.focus.sites = (arg || []).map(x => hostOf('https://' + String(x).replace(/^https?:\/\//, '')) || '').filter(Boolean).slice(0, 100); persistSettings(); return pubFocus();
+      case 'focus': return pubFocus();
+      case 'noteGet': { const u = tabs.get(activeId)?.view.webContents.getURL() || ''; const k = noteKey(u); return { host: k, text: notes[k]?.text || '', all: Object.entries(notes).map(([h, n]) => ({ host: h, text: n.text, time: n.time })).sort((x, y) => y.time - x.time) }; }
+      case 'noteSet': { const k = String(arg.host || ''); if (!k) return false; if (arg.text && arg.text.trim()) notes[k] = { text: String(arg.text).slice(0, 20000), time: Date.now() }; else delete notes[k]; saveSoon('notes', () => notes, 600); return true; }
+      case 'noteDel': delete notes[arg]; saveSoon('notes', () => notes, 200); return true;
+      case 'stats': { trackTime(); const days = []; for (let i = 6; i >= 0; i--) { const d = dayKey(new Date(Date.now() - i * 864e5)); days.push({ day: d, total: Object.values(stats.time?.[d] || {}).reduce((x, y) => x + y, 0) }); } const today = Object.entries(stats.time?.[dayKey()] || {}).sort((x, y) => y[1] - x[1]).slice(0, 12); const week = {}; for (const { day } of days) for (const [h, v] of Object.entries(stats.time?.[day] || {})) week[h] = (week[h] || 0) + v; return { days, today, week: Object.entries(week).sort((x, y) => y[1] - x[1]).slice(0, 12), blocked: stats.blocked }; }
+      case 'statsClear': stats.time = {}; save('stats', stats); return true;
+      case 'defaultBrowser': makeDefaultBrowser(); return true;
+      case 'checkUpdate': return await checkForUpdate(true);
+      case 'openUrl': if (/^https:\/\/github\.com\//.test(arg)) shell.openExternal(arg); return true;
+      case 'showFile': if (typeof arg === 'string' && arg.startsWith(app.getPath('pictures'))) shell.showItemInFolder(arg); return true;
+    }
+    return null;
+  });
+  // internal pages (reader, focus page) ask for their data
+  ipcMain.handle('page', (e, a, arg) => {
+    const url = e.senderFrame?.url || '';
+    if (!url.startsWith('app://newtab/')) return null;
+    if (a === 'reader') { const art = readerStore.get(String(arg)); return art ? { ...art, theme: settings.theme, accent: settings.accent, tint: settings.tint, lang: settings.lang } : null; }
+    if (a === 'focus') return { ...pubFocus(), theme: settings.theme, accent: settings.accent, tint: settings.tint, lang: settings.lang };
+    if (a === 'focusStop') { startFocus(0); return true; }
+    return null;
+  });
+}
+
 /* ---------- app lifecycle ---------- */
 app.on('second-instance', (e, argv) => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
-  const u = argv.find(a => /^https?:\/\//.test(a));
-  if (u) createTab(u);
+  const u = argv.slice(1).find(a => /^https?:\/\//i.test(a)) || argv.slice(1).find(a => /\.html?$/i.test(a) && fs.existsSync(a));
+  if (u) createTab(/^https?:/i.test(u) ? u : pathToFileURL(u).toString());
 });
 
 app.whenReady().then(() => {
@@ -998,9 +1495,14 @@ app.whenReady().then(() => {
   powerMonitor.on('suspend', () => { if (settings.lockOnSleep && vaultKey) lockVault(); });
   Menu.setApplicationMenu(null);
   setupIpc();
+  setupFeatureIpc();
   initDownloads();
   createWindow();
   initAdblock();
+  setInterval(trackTime, 5000);
+  setInterval(() => { if (statsDirty) saveStats(); }, 5 * 60000);
+  setTimeout(() => checkForUpdate(false), 15000);
+  if (focusActive()) startFocus(Math.ceil((settings.focus.until - Date.now()) / 60000));
   setInterval(() => { if (activeId != null && tabs.get(activeId)) send('blocked', { total: stats.blocked, tab: tabs.get(activeId).blocked }); }, 4000);
   // put tabs to sleep that were not used for 20 minutes (frees their memory, reloads on click)
   setInterval(() => {

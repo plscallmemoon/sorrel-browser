@@ -38,6 +38,7 @@ const ICON = {
   shieldlock: '<svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/><rect x="9" y="11" width="6" height="4.5" rx="1"/><path d="M10.3 11V9.8a1.7 1.7 0 0 1 3.4 0V11"/></svg>',
   monitor: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M9 19.5h6M12 16v3.5"/></svg>',
   upload: '<svg viewBox="0 0 24 24"><path d="M12 15V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.5"/></svg>',
   rocket: '<svg viewBox="0 0 24 24"><path d="M6 15l3 3M12 5c3-1.5 6-1 7 0 1 1 1.5 4 0 7l-5.5 5.5-6-6z"/><circle cx="15" cy="9" r="1.5"/></svg>'
 };
 const ico = (n) => { const t = document.createElement('template'); t.innerHTML = ICON[n]; return t.content.firstChild; };
@@ -46,6 +47,7 @@ function relabel() {
   document.documentElement.lang = I18N.getLang();
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
   for (const el of document.querySelectorAll('[data-tt]')) el.title = T(el.dataset.tt);
+  for (const el of document.querySelectorAll('[data-tp]')) el.placeholder = T(el.dataset.tp);
 }
 function applyLanguage() {
   I18N.setLang(S.settings.lang || 'en');
@@ -58,6 +60,7 @@ function applyLanguage() {
 }
 function paint() { Palette.applyPalette(body, S.settings.accent, body.classList.contains('light') ? 'light' : 'dark', S.settings.tint !== false); }
 function setPlaceholder() { const n = (S.settings.engines || {})[S.settings.search]; addr.placeholder = n ? T('Mit {0} suchen oder Link eingeben', n) : T('Suchen oder Link eingeben'); }
+const CONT_COLORS = { work: '#6FA8DC', private2: '#C27BA0', shop: '#E69138', fun: '#93C47D' };
 const S = {
   tabs: new Map(), order: [], active: null, settings: {}, panel: null, blockedTab: 0, blockedTotal: 0,
   downloads: [], vault: { exists: false, unlocked: false, items: [] }, cred: null
@@ -67,7 +70,7 @@ const tabsEl = $('#tabs'), indicator = $('#indicator'), addr = $('#addr'), omni 
 
 /* ---------- helpers ---------- */
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const isNewtab = (u) => !u || u.startsWith('app://newtab/') && !u.includes('error.html');
+const isNewtab = (u) => !u || /^app:\/\/newtab\/(newtab\.html)?([?#].*)?$/.test(u);
 const fmtBytes = (b) => !b ? '0 B' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' });
 const dayLabel = (t) => {
@@ -256,11 +259,12 @@ function followIndicator(ms = 450) {
 }
 let TW = 210;
 function tabWidths() {
-  const n = [...tabsEl.children].filter(c => !c.classList.contains('closing')).length || 1;
-  const avail = $('#tabstrip').clientWidth - 76;
+  const n = $$('.tab', tabsEl).filter(c => !c.classList.contains('closing') && !c.classList.contains('gcollapsed')).length || 1;
+  const chips = $$('.gchip', tabsEl).reduce((a, c) => a + c.offsetWidth + 9, 0);
+  const avail = $('#tabstrip').clientWidth - 76 - chips;
   TW = Math.max(46, Math.min(210, Math.floor(avail / n)));
   tabsEl.style.setProperty('--tw', TW + 'px');
-  for (const el of tabsEl.children) el.classList.toggle('narrow', TW < 92);
+  for (const el of $$('.tab', tabsEl)) el.classList.toggle('narrow', TW < 92);
   followIndicator(400);
 }
 let rzRaf = 0;
@@ -272,11 +276,13 @@ function makeTab(t) {
     h('div', { class: 'ti' },
       h('span', { class: 'fav' }, h('span', { class: 'dot' }), h('span', { class: 'spin' })),
       h('span', { class: 'tt' }, T('Neuer Tab')),
+      h('button', { class: 'ta', title: T('Stummschalten'), onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); window.api.tab('mute', t.id); }, html: '<svg viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path class="wave" d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M15.5 10l4 4M19.5 10l-4 4"/></svg>' }),
       h('button', { class: 'tx', title: T('Tab schließen (Strg+W)'), onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); window.api.tab('close', t.id); } }, ico('x'))
     ));
   el.addEventListener('pointerdown', (e) => { if (e.button === 0) tabDrag(e, el); });
   el.addEventListener('auxclick', (e) => { if (e.button === 1) window.api.tab('close', t.id); });
   el.addEventListener('dblclick', () => window.api.tab('duplicate', t.id));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); window.api.tab('menu', t.id); });
   return el;
 }
 
@@ -286,6 +292,10 @@ function renderTab(t) {
   el.querySelector('.tt').textContent = title; el.title = title;
   el.classList.toggle('loading', !!t.loading);
   el.classList.toggle('sleeping', !!t.sleeping);
+  el.classList.toggle('audible', !!t.audible && !t.muted);
+  el.classList.toggle('muted', !!t.muted);
+  el.classList.toggle('split', !!(S.split && S.split.includes(t.id)));
+  el.classList.toggle('cont', !!t.container); if (t.container) { el.style.setProperty('--cc', CONT_COLORS[t.container] || 'var(--accent)'); el.title = T('Container: {0}', T('container.' + t.container)) + ' · ' + el.title; }
   el.classList.toggle('priv', !!t.priv);
   if (t.priv && !el.querySelector('.pmask')) el.querySelector('.ti').insertBefore(h('span', { class: 'pmask', title: T('Privater Tab'), html: ICON.mask }), el.querySelector('.tt'));
   const fav = el.querySelector('.fav');
@@ -301,7 +311,7 @@ function addTab(t) {
   S.tabs.set(t.id, Object.assign({ title: '', url: t.url || '' }, t));
   const el = makeTab(t);
   const idx = t.index ?? S.order.length;
-  const ref = tabsEl.children[idx];
+  const ref = $$('.tab', tabsEl)[idx];
   ref ? tabsEl.insertBefore(el, ref) : tabsEl.append(el);
   S.order.splice(idx, 0, t.id);
   renderTab(S.tabs.get(t.id));
@@ -322,7 +332,7 @@ function removeTab(id) {
 
 function setActive(id) {
   S.active = id;
-  for (const el of tabsEl.children) el.classList.toggle('active', +el.dataset.id === id);
+  for (const el of $$('.tab', tabsEl)) el.classList.toggle('active', +el.dataset.id === id);
   updateIndicator();
   const t = S.tabs.get(id); if (t) { prog = 0; applyActive(t, { progress: t.loading ? .3 : 1 }); }
   const el = tabEl(id); el && el.scrollIntoView({ inline: 'nearest', behavior: 'smooth' });
@@ -341,10 +351,11 @@ function tabDrag(e, el) {
     }
     const strip = tabsEl.getBoundingClientRect();
     const x = Math.max(0, Math.min(strip.width - el.offsetWidth, ev.clientX - strip.left - grab));
-    const sibs = [...tabsEl.children].filter(c => c !== el && !c.classList.contains('closing'));
+    const sibs = $$('.tab', tabsEl).filter(c => c !== el && !c.classList.contains('closing') && !c.classList.contains('gcollapsed'));
     let target = sibs.findIndex(s => x + el.offsetWidth / 2 < s.offsetLeft + s.offsetWidth / 2);
     const ref = target < 0 ? null : sibs[target];
-    if (el.nextElementSibling !== ref || (ref === null && tabsEl.lastElementChild !== el)) {
+    const nextTab = (() => { let n = el.nextElementSibling; while (n && !n.classList.contains('tab')) n = n.nextElementSibling; return n; })();
+    if (nextTab !== ref || (ref === null && $$('.tab', tabsEl).pop() !== el)) {
       flip(sibs, () => tabsEl.insertBefore(el, ref), { duration: 300 });
     }
     el.style.transform = `translateX(${x - el.offsetLeft}px)`;
@@ -357,7 +368,7 @@ function tabDrag(e, el) {
     const cur = el.style.transform; el.style.transform = '';
     el.animate([{ transform: cur }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     followIndicator(450);
-    S.order = [...tabsEl.children].filter(c => !c.classList.contains('closing')).map(c => +c.dataset.id);
+    S.order = $$('.tab', tabsEl).filter(c => !c.classList.contains('closing')).map(c => +c.dataset.id);
     window.api.tab('order', null, S.order);
   };
   el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -389,6 +400,9 @@ function applyActive(t, extra = {}) {
   sec.className = isNewtab(t.url) || t.url.startsWith('app:') ? 's-search' : t.url.startsWith('https:') ? 's-lock' : 's-warn';
   sec.title = sec.className === 's-lock' ? T('Sichere Verbindung') : sec.className === 's-warn' ? T('Nicht sicher') : '';
   $('#star').classList.toggle('on', !!t.bookmarked);
+  const zb = $('#zoomBtn'); zb.classList.toggle('show', !!t.zoom && t.zoom !== 100); zb.textContent = (t.zoom || 100) + '%';
+  $('#readerBtn').classList.toggle('show', /^https?:/.test(t.url));
+  if (S.findOpen && !body.classList.contains('finding')) closeFind();
   $('#star').style.display = t.url.startsWith('app:') ? 'none' : '';
   const k = $('#keyBtn'); const show = t.vaultMatches > 0 || t.vaultMatches === -1 && hasPwField(t);
   k.classList.toggle('show', t.vaultMatches > 0);
@@ -399,7 +413,12 @@ function applyActive(t, extra = {}) {
 }
 const hasPwField = () => false;
 
-function setAddr(u) { addr.value = isNewtab(u) ? '' : (u.startsWith('app://newtab/error.html') ? decodeURIComponent((u.split('u=')[1] || '').split('&')[0]) : u); }
+function setAddr(u) {
+  if (isNewtab(u)) addr.value = '';
+  else if (u.startsWith('app://newtab/error.html') || u.startsWith('app://newtab/focus.html')) addr.value = decodeURIComponent((u.split('u=')[1] || '').split('&')[0]);
+  else if (u.startsWith('app://newtab/reader.html')) addr.value = decodeURIComponent(u.split('#')[1] || '');
+  else addr.value = u;
+}
 
 addr.addEventListener('focus', () => { omni.classList.add('focus'); setTimeout(() => addr.select(), 0); });
 addr.addEventListener('blur', () => { omni.classList.remove('focus'); const t = S.tabs.get(S.active); if (t) setAddr(t.url); });
@@ -491,6 +510,9 @@ function shortcut(act) {
   switch (act) {
     case 'newtab': window.api.tab('new'); break;
     case 'newprivate': window.api.tab('newPrivate'); break;
+    case 'find': openFind(); break;
+    case 'findclose': closeFind(); break;
+    case 'reader': window.api.tab('reader', S.active); break;
     case 'closetab': window.api.tab('close', S.active); break;
     case 'address': addr.focus(); break;
     case 'reload': window.api.tab('reload', S.active); break;
@@ -510,7 +532,7 @@ function shortcut(act) {
 document.addEventListener('keydown', (e) => {
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   let a = null;
-  if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
+  if (c && k === 'f') a = 'find'; else if (e.altKey && k === 'r') a = 'reader'; else if (c && (k === '+' || k === '=')) { e.preventDefault(); return window.api.tab('zoom', S.active, 1); } else if (c && k === '-') { e.preventDefault(); return window.api.tab('zoom', S.active, -1); } else if (c && k === '0') { e.preventDefault(); return window.api.tab('zoom', S.active, 0); } else if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
   else if ((c && k === 'r') || k === 'f5') a = 'reload'; else if (c && k === 'd') a = 'bookmark'; else if (c && k === 'h') a = 'history';
   else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
   else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
@@ -522,7 +544,7 @@ document.addEventListener('keydown', (e) => {
 /* =====================================================================
    SIDE PANEL
    ===================================================================== */
-const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'settings'];
+const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'settings'];
 const panes = {};
 for (const p of PANES) { panes[p] = h('div', { class: 'pane hidden', 'data-p': p }); $('#panes').append(panes[p]); }
 for (const b of $$('#seg button')) b.onclick = () => openPanel(b.dataset.p);
@@ -557,13 +579,15 @@ function openPanel(name) {
   if (name === 'downloads') { renderDownloads(); $('#dlBtn').classList.remove('done'); }
   if (name === 'vault') renderVault();
   if (name === 'settings') renderSettings();
+  if (name === 'notes') renderNotes();
+  if (name === 'stats') renderStats();
 }
 function closePanel() {
   S.panel = null; body.classList.remove('panel-open'); syncLayout(); moveSeg(); clearSelection();
   window.api.tab('focus', S.active);
 }
 function syncLayout() {
-  window.api.layout({ panel: body.classList.contains('panel-open') ? 360 : 0, infobar: body.classList.contains('info') ? 56 : 0 });
+  window.api.layout({ panel: body.classList.contains('panel-open') ? 360 : 0, infobar: body.classList.contains('info') ? 56 : 0, strip: body.classList.contains('has-sidebar') ? 48 : 0 });
 }
 
 function skeleton(n = 7) {
@@ -1145,7 +1169,12 @@ async function renderSettings() {
       h('button', { class: 'btn', style: 'flex:1', onclick: () => { saveHome('current'); toast(T('Aktuelle Seite ist jetzt deine Startseite')); } }, T('Aktuelle Seite nehmen')),
       h('button', { class: 'btn', style: 'flex:1', onclick: () => { homeInput.value = ''; saveHome('app://newtab/'); toast(T('Zurück auf die {0} Startseite', BN)); } }, T('Standard'))));
   const c2 = card('rocket', T('Beim Start öffnen'), segs([['home', T('Startseite')], ['restore', T('Letzte Tabs')]], s.startup, async v => S.settings = await window.api.settings('startup', v)));
+  const tog = (key, label, desc, onChange) => {
+    const b = h('button', { class: 'toggle' + (s[key] ? ' on' : ''), onclick: async () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); S.settings = await window.api.settings(key, on); onChange && onChange(on); } });
+    return h('div', { class: 'srow' }, h('div', {}, h('div', {}, label), desc ? h('p', {}, desc) : null), b);
+  };
   const c3 = card('shield', T('Adblocker'), h('div', { class: 'srow' }, h('p', {}, T('Blockt Werbung und Tracker mit den Ghostery Filterlisten. Werden alle paar Tage automatisch aktualisiert.')), adT),
+    tog('cookieBanners', T('Cookie Banner ausblenden'), T('Blendet die meisten Cookie Hinweise und andere Störer automatisch aus.')),
     h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Insgesamt geblockt')), h('span', { class: 'odo', id: 'odoTotal', style: 'color:var(--accent)' })));
   const PRESETS = ['#F5B5C5', '#A7C7E7', '#8FB996', '#C9B6F2', '#F7C98B', '#F49C8B', '#8ED1C6', '#E6E6E6'];
   const hexv = h('span', { class: 'hexval' }, s.accent.toUpperCase());
@@ -1176,13 +1205,11 @@ async function renderSettings() {
   const c7 = card('globe', T('Sprache'), langs);
   const redT = h('button', { class: 'toggle' + (s.reduceMotion ? ' on' : ''), onclick: async () => { const on = !redT.classList.contains('on'); redT.classList.toggle('on', on); body.classList.toggle('reduce', on); S.settings = await window.api.settings('reduceMotion', on); } });
   const sleepT = h('button', { class: 'toggle' + (s.tabSleep !== false ? ' on' : ''), onclick: async () => { const on = !sleepT.classList.contains('on'); sleepT.classList.toggle('on', on); S.settings = await window.api.settings('tabSleep', on); } });
-  const tog = (key, label, desc, onChange) => {
-    const b = h('button', { class: 'toggle' + (s[key] ? ' on' : ''), onclick: async () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); S.settings = await window.api.settings(key, on); onChange && onChange(on); } });
-    return h('div', { class: 'srow' }, h('div', {}, h('div', {}, label), desc ? h('p', {}, desc) : null), b);
-  };
+
   const c9 = card('shieldlock', T('Sicherheit & Datenschutz'),
     tog('httpsFirst', T('Immer HTTPS versuchen'), T('Unsichere http Links werden automatisch auf https umgestellt, wenn die Seite das kann.')),
     tog('gpc', T('Seiten bitten, mich nicht zu tracken'), T('Sendet das Global Privacy Control Signal mit.')),
+    tog('cleanUrls', T('Tracking aus Links entfernen'), T('Entfernt Dinge wie utm_source oder fbclid aus Adressen.')),
     tog('keepLogin', T('Angemeldet bleiben'), T('Logins bleiben nach dem Neustart erhalten, verschlüsselt gespeichert.')),
     tog('clearHistoryOnExit', T('Verlauf beim Schließen löschen'), null),
     tog('clearCookiesOnExit', T('Cookies beim Schließen löschen'), T('Meldet dich bei allen Seiten ab, wenn du den Browser schließt.')));
@@ -1208,13 +1235,47 @@ async function renderSettings() {
     tog('autostart', T('Mit Windows starten'), null),
     tog('startMinimized', T('Minimiert starten'), T('Nur beim automatischen Start.')),
     h('p', {}, T('Strg+Umschalt+N öffnet einen privaten Tab. Der speichert keinen Verlauf und vergisst Cookies, sobald du ihn schließt.')));
+  // sidebar + workspaces
+  const wsBox = h('div', { class: 'permlist' });
+  const drawWs = () => {
+    wsBox.innerHTML = '';
+    const list = S.settings.workspaces || [];
+    for (const w of list) {
+      const inp = h('input', { class: 'field', value: w.name });
+      inp.onchange = async () => { S.settings = await window.api.feat('wsRename', { id: w.id, name: inp.value }); };
+      wsBox.append(h('div', { class: 'wsrow' }, h('i', { class: 'wsdot', style: `width:10px;height:10px;border-radius:3px;background:${w.color};flex:none` }), inp,
+        list.length > 1 ? h('button', { class: 'mini press', title: T('Entfernen'), onclick: async () => { S.settings = await window.api.feat('wsDelete', w.id); drawWs(); } }, ico('x')) : null));
+    }
+    wsBox.append(h('button', { class: 'btn', onclick: async () => { S.settings = await window.api.feat('wsAdd'); drawWs(); } }, ico('plus'), T('Neuer Arbeitsbereich')));
+  };
+  drawWs();
+  const c13 = card('monitor', T('Seitenleiste & Arbeitsbereiche'),
+    tog('sidebar', T('Seitenleiste mit Web Apps'), T('WhatsApp, Discord, Spotify und mehr immer griffbereit am linken Rand.')),
+    h('div', {}, T('Arbeitsbereiche')), h('p', {}, T('Jeder Bereich hat eigene Tabs. Wechseln oben links neben dem Logo.')), wsBox);
+  // focus mode
+  const fSites = h('textarea', { class: 'notearea', style: 'min-height:90px' });
+  fSites.value = (S.focus?.sites || s.focus?.sites || []).join('\n');
+  fSites.onchange = async () => { renderFocus(await window.api.feat('focusSites', fSites.value.split(/[\s,]+/).filter(Boolean))); toast(T('Gespeichert')); };
+  const fBtns = h('div', { class: 'engine-grid', style: 'grid-template-columns:repeat(4,1fr)' },
+    ...[25, 50, 90].map(m => h('button', { onclick: async (e) => { renderFocus(await window.api.feat('focusStart', m)); burst(e.currentTarget, 10); toast(T('Fokus Modus für {0} Minuten', m)); } }, m + ' min')),
+    h('button', { onclick: async () => renderFocus(await window.api.feat('focusStart', 0)) }, T('Aus')));
+  const c14 = card('target', T('Fokus Modus'), h('p', {}, T('Blockt ablenkende Seiten für eine feste Zeit. Eine Seite pro Zeile.')), fBtns, fSites);
+  // updates + default browser
+  const updMsg = h('p', {}, '');
+  const c15 = card('upload', T('Updates & Standardbrowser'),
+    h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Version')), h('span', { class: 'hexval' }, 'v' + (s.version || '1.0.0'))),
+    S.brand.updateRepo ? tog('checkUpdates', T('Automatisch nach Updates schauen'), T('Fragt einmal beim Start bei GitHub nach einer neuen Version.')) : null,
+    S.brand.updateRepo ? h('button', { class: 'btn', onclick: async () => { updMsg.textContent = T('Prüfe…'); const r = await window.api.feat('checkUpdate'); updMsg.textContent = !r ? T('Konnte nicht prüfen') : r.none ? T('Du hast die neueste Version') : T('Version {0} ist verfügbar', r.version); } }, T('Jetzt nach Updates suchen')) : null,
+    S.brand.updateRepo ? updMsg : null,
+    s.installed ? h('button', { class: 'btn primary', onclick: () => window.api.feat('defaultBrowser') }, T('Als Standardbrowser festlegen'))
+      : h('p', {}, T('Als Standardbrowser festlegen geht nur mit der Installer Version, nicht mit der portablen EXE.')));
   const c8 = card('rocket', T('Leistung'),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Animationen reduzieren')), h('p', {}, T('Spart Leistung auf schwächeren PCs.'))), redT),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Inaktive Tabs schlafen legen')), h('p', {}, T('Tabs, die du 20 Minuten nicht benutzt, geben ihren Speicher frei und laden beim Öffnen neu.'))), sleepT));
   const c5 = card('key', T('Daten & Sicherheit'),
     h('p', {}, T('Verlauf, Lesezeichen und Einstellungen sind auf deinem PC mit Windows Verschlüsselung (DPAPI) an dein Konto gebunden. Passwörter liegen extra im Tresor mit Master Passwort.')),
     holdButton(T('Alle Browserdaten löschen (halten)'), async () => { await window.api.settings('clearAll'); toast(T('Verlauf, Cookies und Cache gelöscht')); }));
-  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c9, c10, c11, c3, c12, c8, c5,
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c13, c14, c9, c10, c11, c3, c12, c15, c8, c5,
     h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} 1.0${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Einstellungen'))), sc);
   elastic(sc);
@@ -1222,6 +1283,188 @@ async function renderSettings() {
   setOdo($('#odoTotal'), S.blockedTotal);
 }
 
+/* =====================================================================
+   FEATURES (UI)
+   ===================================================================== */
+/* ---------- find in page ---------- */
+const findIn = $('#findIn');
+function openFind() {
+  S.findOpen = true; body.classList.add('finding');
+  findIn.value = window.getSelection().toString() || findIn.value;
+  setTimeout(() => { findIn.focus(); findIn.select(); if (findIn.value) doFind(true, false); }, 20);
+}
+function closeFind() {
+  S.findOpen = false; body.classList.remove('finding'); $('#findCount').textContent = '';
+  window.api.tab('find', S.active, null); window.api.tab('focus', S.active);
+}
+function doFind(forward = true, next = true) {
+  if (!findIn.value) { $('#findCount').textContent = ''; return window.api.tab('find', S.active, null); }
+  window.api.tab('find', S.active, { text: findIn.value, forward, next });
+}
+let findT = 0;
+findIn.addEventListener('input', () => { clearTimeout(findT); findT = setTimeout(() => doFind(true, false), 90); });
+findIn.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); doFind(!e.shiftKey, true); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+});
+$('#findUp').onclick = () => doFind(false, true);
+$('#findDown').onclick = () => doFind(true, true);
+$('#findClose').onclick = closeFind;
+window.api.on('find:result', (r) => {
+  if (r.id !== S.active || !r.final) return;
+  const c = $('#findCount'); c.textContent = r.total ? `${r.active}/${r.total}` : '0/0';
+  c.classList.toggle('none', !r.total && !!findIn.value);
+  if (!r.total && findIn.value) { const f = $('#findbar'); f.classList.remove('shake'); void f.offsetWidth; f.animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'none' }], { duration: 260 }); }
+});
+
+/* ---------- toolbar extras ---------- */
+$('#zoomBtn').onclick = () => window.api.tab('zoom', S.active, 0);
+$('#readerBtn').onclick = () => window.api.tab('reader', S.active);
+$('#toolsBtn').onclick = () => window.api.feat('toolsMenu');
+
+/* ---------- tab groups ---------- */
+function renderGroups(d) {
+  S.groups = d.groups || {};
+  $$('.gchip', tabsEl).forEach(c => c.remove());
+  const seen = new Set();
+  for (const id of d.order) {
+    const el = tabEl(id); if (!el) continue;
+    const gid = d.members[id];
+    const tb = S.tabs.get(id); if (tb) tb.group = gid;
+    if (!gid || !S.groups[gid]) { el.removeAttribute('data-group'); el.style.removeProperty('--gc'); el.classList.remove('gcollapsed'); continue; }
+    const g = S.groups[gid];
+    el.dataset.group = gid; el.style.setProperty('--gc', g.color);
+    el.classList.toggle('gcollapsed', !!g.collapsed && id !== S.active);
+    if (!seen.has(gid)) {
+      seen.add(gid);
+      const count = d.order.filter(x => d.members[x] === gid).length;
+      const name = h('span', {}, g.name);
+      const chip = h('div', { class: 'gchip' + (g.collapsed ? ' collapsed' : ''), 'data-count': count, style: `--gc:${g.color}`, title: T('Klicken: ein oder ausklappen. Doppelklick: umbenennen') },
+        name);
+      chip.onclick = () => window.api.feat('groupToggle', gid);
+      chip.oncontextmenu = (e) => { e.preventDefault(); window.api.feat('groupMenu', gid); };
+      chip.ondblclick = (e) => {
+        e.stopPropagation(); name.contentEditable = 'true'; name.focus(); document.getSelection().selectAllChildren(name);
+        const done = () => { name.contentEditable = 'false'; window.api.feat('groupRename', { id: gid, name: name.textContent.trim() }); };
+        name.onblur = done; name.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); name.blur(); } };
+      };
+      tabsEl.insertBefore(chip, el);
+    }
+  }
+  tabWidths(); followIndicator(400);
+}
+window.api.on('groups', renderGroups);
+
+/* ---------- split view ---------- */
+window.api.on('split', (sp) => { S.split = sp; for (const t of S.tabs.values()) renderTab(t); });
+
+/* ---------- workspaces ---------- */
+$('#wsBtn').onclick = () => window.api.feat('wsMenu');
+window.api.on('workspace', (w) => {
+  S.ws = w; const cur = w.list.find(x => x.id === w.current) || w.list[0];
+  $('#wsBtn').style.display = w.list.length > 1 ? '' : 'none';
+  if (cur) { $('#wsName').textContent = cur.name; $('#wsBtn').style.setProperty('--wsc', cur.color); }
+  tabWidths();
+});
+
+/* ---------- sidebar web apps ---------- */
+function renderSidebar(sb) {
+  S.sidebar = sb;
+  body.classList.toggle('has-sidebar', !!sb.enabled);
+  const box = $('#sideApps'); box.innerHTML = '';
+  for (const a of sb.apps) {
+    const host = hostOf(a.url);
+    const icon = a.favicon ? h('img', { src: a.favicon, alt: '' }) : h('span', { class: 'sl' }, (a.name[0] || '?').toUpperCase());
+    if (icon.tagName === 'IMG') icon.onerror = () => icon.replaceWith(h('span', { class: 'sl' }, (a.name[0] || '?').toUpperCase()));
+    const b = h('button', { class: 'sapp press' + (sb.open === a.id ? ' on' : ''), title: a.name || host }, icon, a.unread ? h('span', { class: 'ub' }, a.unread > 99 ? '99+' : String(a.unread)) : null);
+    b.onclick = () => window.api.feat('sideToggle', a.id);
+    b.oncontextmenu = (e) => { e.preventDefault(); window.api.feat('sideMenu', a.id); };
+    box.append(b);
+  }
+  syncLayout();
+}
+$('#sideAdd').onclick = () => window.api.feat('sideAdd');
+window.api.on('sidebar', renderSidebar);
+window.api.on('layout:left', (px) => body.style.setProperty('--left', px + 'px'));
+setInterval(async () => { if (S.sidebar && S.sidebar.enabled && S.sidebar.apps.length) { const sb = await window.api.feat('sidebar'); if (JSON.stringify(sb.apps.map(a => a.unread)) !== JSON.stringify(S.sidebar.apps.map(a => a.unread))) renderSidebar(sb); } }, 8000);
+
+/* ---------- focus mode ---------- */
+let focusTick = 0;
+function renderFocus(f) {
+  S.focus = f; clearInterval(focusTick);
+  const pill = $('#focusPill');
+  pill.classList.toggle('show', f.until > Date.now());
+  const tick = () => {
+    const left = Math.max(0, f.until - Date.now());
+    if (!left) { pill.classList.remove('show'); clearInterval(focusTick); return; }
+    const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
+    $('#focusTime').textContent = `${m}:${String(sec).padStart(2, '0')}`;
+  };
+  if (f.until > Date.now()) { tick(); focusTick = setInterval(tick, 1000); }
+}
+$('#focusPill').onclick = async () => { renderFocus(await window.api.feat('focusStart', 0)); toast(T('Fokus Modus beendet')); };
+window.api.on('focus', renderFocus);
+
+/* ---------- updates, toasts from main ---------- */
+window.api.on('update', (u) => {
+  S.update = u; const p = $('#updPill'); $('#updText').textContent = 'v' + u.version; p.classList.add('show');
+  p.onclick = () => window.api.feat('openUrl', u.url);
+});
+window.api.on('toast', (m) => toast(T(m)));
+window.api.on('open-panel', (p) => openPanel(p));
+window.api.on('shot', (s) => {
+  const t = h('div', { class: 'toast' }, h('span', { class: 'tmsg' }, T('Screenshot gespeichert')), h('button', { onclick: () => window.api.feat('showFile', s.path) }, T('Zeigen')));
+  $('#toasts').append(t); if (!S.panel) openPanel('downloads');
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 6000);
+});
+
+/* ---------- notes per site ---------- */
+async function renderNotes() {
+  const p = panes.notes; p.innerHTML = '';
+  const d = await window.api.feat('noteGet');
+  const saved = h('span', { class: 'saved' });
+  const area = h('textarea', { class: 'notearea', placeholder: T('Schreib hier, was du dir zu dieser Seite merken willst…') });
+  area.value = d.text;
+  let tm = 0;
+  area.oninput = () => { saved.textContent = ''; clearTimeout(tm); tm = setTimeout(async () => { await window.api.feat('noteSet', { host: d.host, text: area.value }); saved.textContent = T('Gespeichert'); saved.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }, 500); };
+  const others = d.all.filter(n => n.host !== d.host);
+  const list = h('div', {});
+  for (const n of others) {
+    const row = h('div', { class: 'row' }, h('div', { class: 'rc', onclick: () => window.api.tab('go', S.active, 'https://' + n.host) },
+      h('div', { class: 'ricon' }, letterIcon('https://' + n.host)),
+      h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, n.host), h('div', { class: 'rsub' }, n.text.slice(0, 80)))));
+    swipeable(row, async () => { await collapse(row); await window.api.feat('noteDel', n.host); toast(T('Notiz gelöscht'), async () => { await window.api.feat('noteSet', { host: n.host, text: n.text }); renderNotes(); }); });
+    list.append(row);
+  }
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' },
+    d.host ? h('div', { class: 'srow' }, h('span', { class: 'notehost' }, d.host), saved) : h('p', { style: 'color:var(--muted);margin:0' }, T('Öffne eine Website, um dir dazu etwas zu notieren.')),
+    d.host ? area : null,
+    others.length ? h('div', { class: 'vsection' }, T('Notizen zu anderen Seiten')) : null, list)));
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Notizen'))), sc);
+  elastic(sc);
+  if (d.host) setTimeout(() => area.focus(), 80);
+}
+
+/* ---------- time statistics ---------- */
+const fmtDur = (sec) => sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.round(sec % 3600 / 60)} min` : sec >= 60 ? `${Math.round(sec / 60)} min` : `${sec} s`;
+async function renderStats() {
+  const p = panes.stats; p.innerHTML = '';
+  const d = await window.api.feat('stats');
+  const todayTotal = d.today.reduce((a, x) => a + x[1], 0);
+  const max = Math.max(1, ...d.days.map(x => x.total));
+  const week = h('div', { class: 'week' }, d.days.map((x, i) => h('div', { class: 'wd' + (i === d.days.length - 1 ? ' today' : '') },
+    h('i', { style: `height:${Math.max(3, x.total / max * 70)}px;animation-delay:${i * 50}ms`, title: fmtDur(x.total) }),
+    h('span', {}, new Date(x.day).toLocaleDateString(I18N.locale(), { weekday: 'short' })))));
+  const bars = (list) => { const m = Math.max(1, ...list.map(x => x[1])); return h('div', { class: 'bars' }, list.map(([host, sec], i) => h('div', { class: 'barrow' }, h('span', { class: 'bn' }, host), h('span', { class: 'bv' }, fmtDur(sec)), h('div', { class: 'bt' }, h('i', { style: `width:${sec / m * 100}%;animation-delay:${i * 40}ms` }))))); };
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' },
+    h('div', { class: 'scard' }, h('p', {}, T('Heute im Browser')), h('div', { class: 'bignum' }, fmtDur(todayTotal)), week),
+    h('div', { class: 'scard' }, h('h4', {}, T('Heute')), d.today.length ? bars(d.today) : h('p', {}, T('Noch nichts gezählt.'))),
+    h('div', { class: 'scard' }, h('h4', {}, T('Letzte 7 Tage')), d.week.length ? bars(d.week) : h('p', {}, T('Noch nichts gezählt.'))),
+    h('p', { style: 'color:var(--faint);font-size:11px;margin:0;text-align:center' }, T('Gezählt wird nur, wenn das Fenster aktiv ist. Bleibt auf deinem PC, private Tabs zählen nicht.')),
+    holdButton(T('Statistik löschen (halten)'), async () => { await window.api.feat('statsClear'); renderStats(); }))));
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Statistik'))), sc);
+  elastic(sc);
+}
 /* =====================================================================
    EVENTS FROM MAIN
    ===================================================================== */
@@ -1253,7 +1496,7 @@ api.on('fullscreen', () => {});
 
 (async () => {
   const init = await api.init();
-  S.settings = init.settings; S.brand = init.brand; S.blockedTotal = init.blocked; S.downloads = init.downloads || [];
+  S.settings = init.settings; S.brand = init.brand; S.focus = init.settings.focus; S.blockedTotal = init.blocked; S.downloads = init.downloads || [];
   document.title = S.brand.name; $('.brand').title = S.brand.name;
   body.classList.remove('dark', 'light'); body.classList.add(init.settings.theme === 'light' ? 'light' : 'dark');
   I18N.setLang(S.settings.lang || 'en');

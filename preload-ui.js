@@ -13,10 +13,11 @@ contextBridge.exposeInMainWorld('api', {
   dl: (a, id) => ipcRenderer.invoke('dl', a, id),
   settings: (k, v) => ipcRenderer.invoke('settings', k, v),
   vault: (a, arg) => ipcRenderer.invoke('vault', a, arg),
+  feat: (a, arg) => ipcRenderer.invoke('feat', a, arg),
   dismissCred: () => ipcRenderer.send('vault:dismiss'),
   answerPerm: (id, allow, remember) => ipcRenderer.send('perm:answer', id, allow, remember),
   on: (ch, fn) => {
-    const ok = ['tab:update','tab:created','tab:closed','tab:active','blocked','dl:update','dl:started','cred-offer','fullscreen','shortcut','win:state','focus-address','vault:locked','vault:unlocked','adblock:ready','perm-request'];
+    const ok = ['tab:update','tab:created','tab:closed','tab:active','blocked','dl:update','dl:started','cred-offer','fullscreen','shortcut','win:state','focus-address','vault:locked','vault:unlocked','adblock:ready','perm-request','layout:left','split','find:result','groups','sidebar','focus','workspace','update','toast','shot','open-panel'];
     if (ok.includes(ch)) on(ch, fn);
   }
 });

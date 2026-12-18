@@ -3,5 +3,6 @@
   "id": "sorrel",
   "accent": "#8FB996",
   "search": "duckduckgo",
-  "footer": ""
+  "footer": "",
+  "updateRepo": "plscallmemoon/sorrel-browser"
 }

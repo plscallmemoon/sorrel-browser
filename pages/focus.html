@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Focus</title><link rel="stylesheet" href="page.css">
+<style>
+  .ring { width: 150px; height: 150px; margin-bottom: 18px; animation: drop .9s var(--spring) both; }
+  .ring circle { fill: none; stroke-width: 8; }
+  .ring .bg { stroke: var(--card2); } .ring .fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 1s linear; }
+  #left { font: 600 34px Mono; margin: -118px 0 70px; position: relative; }
+  .hold { position: relative; overflow: hidden; background: var(--card); color: var(--text); }
+  .hold i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: .35; }
+  .hold span { position: relative; }
+</style></head>
+<body class="dark">
+<div id="spot"></div>
+<main>
+  <svg class="ring" viewBox="0 0 160 160"><circle class="bg" cx="80" cy="80" r="70"/><circle class="fg" id="fg" cx="80" cy="80" r="70" stroke-dasharray="439.8" stroke-dashoffset="0"/></svg>
+  <div id="left">--:--</div>
+  <h1 id="h"></h1>
+  <div class="err" id="msg"></div>
+  <button class="btn hold" id="stop"><i></i><span id="stopT"></span></button>
+</main>
+<script src="i18n.js"></script>
+<script src="palette.js"></script>
+<script src="focus.js"></script>
+</body>
+</html>
