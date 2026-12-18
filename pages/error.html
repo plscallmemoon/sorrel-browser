@@ -7,7 +7,7 @@
   <div class="logo"><img src="logo.png" alt="" style="opacity:.9;filter:grayscale(.3)"></div>
   <h1 id="h">Uff, die Seite lädt nicht</h1>
   <div class="err"><span id="msg"></span><br><span id="c"></span></div>
-  <button class="btn" id="r">Nochmal versuchen</button>
+  <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn" id="r">Nochmal versuchen</button><button class="btn" id="wb" style="background:var(--card2);color:var(--text);box-shadow:none">Archiv</button></div>
 </main>
 <script src="i18n.js"></script>
 <script src="palette.js"></script>
@@ -19,6 +19,7 @@
     document.title = T('Seite nicht erreichbar');
     document.getElementById('h').textContent = T('Uff, die Seite lädt nicht');
     document.getElementById('r').textContent = T('Nochmal versuchen');
+    document.getElementById('wb').textContent = T('Archivierte Version');
     const msg = document.getElementById('msg'); msg.textContent = '';
     const parts = T("Wir haben's versucht, aber {0} antwortet nicht.", '\u0000').split('\u0000');
     const code = document.createElement('code'); code.textContent = u;
@@ -27,6 +28,7 @@
   fill();
   document.getElementById('c').textContent = p.get('c') || '';
   document.getElementById('r').onclick = () => { if (u) location.href = u; };
+  document.getElementById('wb').onclick = () => { if (u) location.href = 'https://web.archive.org/web/2/' + u; };
   const spot = document.getElementById('spot');
   document.addEventListener('pointermove', e => { spot.style.setProperty('--mx', e.clientX + 'px'); spot.style.setProperty('--my', e.clientY + 'px'); }, { passive: true });
   if (window.home) window.home.data().then(d => { I18N.setLang(d.lang || 'en'); fill(); document.body.className = d.theme === 'light' ? 'light' : 'dark'; const pl = Palette.applyPalette(document.body, d.accent, d.theme, d.tint !== false); document.body.style.setProperty('--bg', pl.page); });

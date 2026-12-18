@@ -66,3 +66,32 @@ if (location.protocol === 'app:') {
     lastSent = (c.user || '') + '\u0000' + c.pass;
   });
 }
+
+// ---- media controls (volume per tab, playback speed) and link preview ----
+if (/^https?:$/.test(location.protocol)) {
+  let vol = 1, speed = 1;
+  const applyEl = (el) => {
+    if (!(el instanceof HTMLMediaElement)) return;
+    // remember the volume the page wants, multiply with the tab volume
+    if (el.__pawBase == null) el.__pawBase = el.volume;
+    el.__pawSet = true; el.volume = Math.max(0, Math.min(1, el.__pawBase * vol)); el.__pawSet = false;
+    if (el.tagName === 'VIDEO' && speed !== 1 && Math.abs(el.playbackRate - speed) > 0.01) el.playbackRate = speed;
+  };
+  const applyAll = () => document.querySelectorAll('video, audio').forEach(applyEl);
+  document.addEventListener('volumechange', (e) => {
+    const el = e.target; if (!(el instanceof HTMLMediaElement) || el.__pawSet) return;
+    el.__pawBase = vol > 0 ? Math.min(1, el.volume / vol) : el.volume; // the page changed its own volume
+    if (vol !== 1) applyEl(el);
+  }, true);
+  for (const ev of ['play', 'loadedmetadata', 'ratechange']) document.addEventListener(ev, (e) => { if (ev !== 'ratechange' || speed !== 1) applyEl(e.target); }, true);
+  ipcRenderer.on('page:media', (e, m) => { if (m.volume != null) vol = m.volume; if (m.speed != null) speed = m.speed; applyAll(); });
+
+  // Shift + click on a link opens a floating preview instead of a new window
+  window.addEventListener('click', (e) => {
+    if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.altKey) return;
+    const a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || !/^https?:/i.test(a.href)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    ipcRenderer.send('page:peek', a.href);
+  }, true);
+}

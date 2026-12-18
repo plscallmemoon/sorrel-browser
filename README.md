@@ -38,6 +38,14 @@
 * **Focus mode**: blocks distracting sites for 25, 50 or 90 minutes
 * **Notes per site** and private **time statistics** (stays on your PC)
 * **Tracking parameters** like utm_source or fbclid are removed from links
+* **Volume per tab**: scroll over the speaker icon on a tab, or pick a level in the tab menu
+* **Video speed on every site** (Ctrl+Shift+. and Ctrl+Shift+,)
+* **Force dark mode per site** for pages that have no dark theme
+* **Link preview**: Shift + click on a link opens it in a floating preview
+* **Watch pages**: get a Windows notification when a page changes, e.g. a price drop
+* **Search all open tabs** at once (Ctrl+Shift+F) with highlighted snippets
+* **Dead links**: for 404 pages Sorrel offers the archived copy from the Internet Archive
+* **Tab archive**: tabs you did not look at for a set number of days close and wait in History
 * **Installer** with registration as default browser, optional **update check** against GitHub releases
 * Lots of small interruptible animations (tab indicator, morphing icons, hold to confirm, number counters …)
 
@@ -63,7 +71,7 @@
 ## Privacy
 
 * No telemetry, no accounts, no analytics.
-* Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days) and, if enabled, one update check against the GitHub releases API at startup. Everything else is the websites you open and the search engine you choose.
+* Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days) and, if enabled, one update check against the GitHub releases API at startup. Watched pages are loaded in the background at the interval you choose. Everything else is the websites you open and the search engine you choose.
 * Favicons are taken from the pages you visit. No third party favicon service is used.
 * History, bookmarks and settings are encrypted at rest with Windows DPAPI. Details in [SECURITY.md](SECURITY.md).
 
@@ -117,6 +125,9 @@ All strings live in [`ui/i18n.js`](ui/i18n.js) (copied to `pages/i18n.js`). To a
 | Ctrl+F | Find on page |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
 | Alt+R | Reader view |
+| Ctrl+Shift+F | Search all tabs |
+| Ctrl+Shift+. / Ctrl+Shift+, | Video faster / slower |
+| Shift + click | Link preview |
 | Ctrl+H / Ctrl+J | History / downloads |
 | Alt+← / Alt+→ | Back / forward |
 | F11 | Fullscreen |
@@ -146,7 +157,7 @@ Third party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 
 Sorrel ist ein kleiner Desktop Browser für Windows mit eingebautem Werbeblocker, verschlüsseltem Passwort Tresor und frei wählbaren Farben. Die Oberfläche startet auf Englisch und kann in den Einstellungen auf Deutsch, Spanisch, Französisch, Chinesisch oder Japanisch umgestellt werden.
 
-**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
+**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Lautstärke pro Tab, Video Tempo überall, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links, Tab Archiv, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
 
 **Datenschutz:** Keine Telemetrie, keine Konten. Verlauf, Lesezeichen und Einstellungen werden lokal mit Windows DPAPI verschlüsselt. Der Tresor ist mit deinem Master Passwort verschlüsselt und kann ohne dieses Passwort nicht wiederhergestellt werden.
 

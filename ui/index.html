@@ -53,6 +53,7 @@
     <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/></svg>
     <input id="findIn" spellcheck="false" data-tp="Auf der Seite suchen">
     <span id="findCount"></span>
+    <button id="findAll" class="mini press" data-tt="In allen Tabs suchen (Strg+Umschalt+F)"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="11" height="12" rx="2"/><path d="M8 6V4.5h12.5V16H14.5"/></svg></button>
     <button id="findUp" class="mini press" data-tt="Vorheriger Treffer"><svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></svg></button>
     <button id="findDown" class="mini press" data-tt="Nächster Treffer"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
     <button id="findClose" class="mini press" data-tt="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
@@ -78,6 +79,7 @@
 </nav>
 
 <aside id="sidebar"><div id="sideApps"></div><button id="sideAdd" class="sapp add press" data-tt="Web App hinzufügen"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></aside>
+<div id="peek"><div class="peekbar"><span class="peekt" id="peekTitle"></span><button id="peekTab" class="btn primary press" data-t="In Tab öffnen">In Tab öffnen</button><button id="peekClose" class="ib press" data-tt="Schließen (Esc)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div></div>
 <div id="infobar"></div>
 <div id="stage"><div class="stage-logo"><img src="logo.png" alt=""></div></div>
 
@@ -90,6 +92,7 @@
     <button data-p="vault" data-tt="Tresor"><svg viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button data-p="notes" data-tt="Notizen"><svg viewBox="0 0 24 24"><path d="M6 4.5h8.5L18 8v11.5H6z"/><path d="M9 11h6M9 14.5h6M9 8h3"/></svg></button>
     <button data-p="stats" data-tt="Statistik"><svg viewBox="0 0 24 24"><path d="M5 19.5V13M10 19.5V8M15 19.5v-9M20 19.5V5"/></svg></button>
+    <button data-p="watch" data-tt="Beobachtete Seiten"><svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></svg><i class="segdot"></i></button>
     <button data-p="settings" data-tt="Einstellungen"><svg viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <button class="ib press panel-close" id="panelClose" data-tt="Schließen"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>

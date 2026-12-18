@@ -1,6 +1,6 @@
 {
   "name": "sorrel-browser",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A small, privacy friendly desktop browser built on Electron with a built in ad blocker, encrypted password vault and customizable colours.",
   "scripts": {
     "start": "electron .",

@@ -276,7 +276,8 @@ function makeTab(t) {
     h('div', { class: 'ti' },
       h('span', { class: 'fav' }, h('span', { class: 'dot' }), h('span', { class: 'spin' })),
       h('span', { class: 'tt' }, T('Neuer Tab')),
-      h('button', { class: 'ta', title: T('Stummschalten'), onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); window.api.tab('mute', t.id); }, html: '<svg viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path class="wave" d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M15.5 10l4 4M19.5 10l-4 4"/></svg>' }),
+      h('span', { class: 'vb' }),
+      h('button', { class: 'ta', title: T('Klicken: stumm. Mausrad: Lautstärke'), onpointerdown: (e) => e.stopPropagation(), onwheel: (e) => { e.preventDefault(); window.api.feat2('volume', { id: t.id, delta: e.deltaY < 0 ? 0.1 : -0.1 }); }, onclick: (e) => { e.stopPropagation(); window.api.tab('mute', t.id); }, html: '<svg viewBox="0 0 24 24"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z"/><path class="wave" d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M15.5 10l4 4M19.5 10l-4 4"/></svg>' }),
       h('button', { class: 'tx', title: T('Tab schließen (Strg+W)'), onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); window.api.tab('close', t.id); } }, ico('x'))
     ));
   el.addEventListener('pointerdown', (e) => { if (e.button === 0) tabDrag(e, el); });
@@ -294,6 +295,8 @@ function renderTab(t) {
   el.classList.toggle('sleeping', !!t.sleeping);
   el.classList.toggle('audible', !!t.audible && !t.muted);
   el.classList.toggle('muted', !!t.muted);
+  el.classList.toggle('vol', t.volume != null && t.volume !== 1);
+  el.querySelector('.vb').textContent = t.volume != null && t.volume !== 1 ? Math.round(t.volume * 100) + '%' : '';
   el.classList.toggle('split', !!(S.split && S.split.includes(t.id)));
   el.classList.toggle('cont', !!t.container); if (t.container) { el.style.setProperty('--cc', CONT_COLORS[t.container] || 'var(--accent)'); el.title = T('Container: {0}', T('container.' + t.container)) + ' · ' + el.title; }
   el.classList.toggle('priv', !!t.priv);
@@ -513,6 +516,7 @@ function shortcut(act) {
     case 'find': openFind(); break;
     case 'findclose': closeFind(); break;
     case 'reader': window.api.tab('reader', S.active); break;
+    case 'searchtabs': S.tabQuery = (S.findOpen && findIn.value) || S.tabQuery || ''; openPanel('tabsearch'); break;
     case 'closetab': window.api.tab('close', S.active); break;
     case 'address': addr.focus(); break;
     case 'reload': window.api.tab('reload', S.active); break;
@@ -532,7 +536,7 @@ function shortcut(act) {
 document.addEventListener('keydown', (e) => {
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   let a = null;
-  if (c && k === 'f') a = 'find'; else if (e.altKey && k === 'r') a = 'reader'; else if (c && (k === '+' || k === '=')) { e.preventDefault(); return window.api.tab('zoom', S.active, 1); } else if (c && k === '-') { e.preventDefault(); return window.api.tab('zoom', S.active, -1); } else if (c && k === '0') { e.preventDefault(); return window.api.tab('zoom', S.active, 0); } else if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
+  if (c && e.shiftKey && k === 'f') a = 'searchtabs'; else if (c && k === 'f') a = 'find'; else if (e.altKey && k === 'r') a = 'reader'; else if (c && (k === '+' || k === '=')) { e.preventDefault(); return window.api.tab('zoom', S.active, 1); } else if (c && k === '-') { e.preventDefault(); return window.api.tab('zoom', S.active, -1); } else if (c && k === '0') { e.preventDefault(); return window.api.tab('zoom', S.active, 0); } else if (c && e.shiftKey && k === 'n') a = 'newprivate'; else if (c && k === 't') a = 'newtab'; else if (c && k === 'w') a = 'closetab'; else if (c && (k === 'l' || k === 'e')) a = 'address';
   else if ((c && k === 'r') || k === 'f5') a = 'reload'; else if (c && k === 'd') a = 'bookmark'; else if (c && k === 'h') a = 'history';
   else if (c && k === 'j') a = 'downloads'; else if (c && k === 'tab') a = e.shiftKey ? 'prevtab' : 'nexttab'; else if (k === 'f11') a = 'fullscreen';
   else if (e.altKey && k === 'arrowleft') a = 'back'; else if (e.altKey && k === 'arrowright') a = 'forward';
@@ -544,7 +548,7 @@ document.addEventListener('keydown', (e) => {
 /* =====================================================================
    SIDE PANEL
    ===================================================================== */
-const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'settings'];
+const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'watch', 'settings', 'tabsearch'];
 const panes = {};
 for (const p of PANES) { panes[p] = h('div', { class: 'pane hidden', 'data-p': p }); $('#panes').append(panes[p]); }
 for (const b of $$('#seg button')) b.onclick = () => openPanel(b.dataset.p);
@@ -580,6 +584,8 @@ function openPanel(name) {
   if (name === 'vault') renderVault();
   if (name === 'settings') renderSettings();
   if (name === 'notes') renderNotes();
+  if (name === 'watch') renderWatch();
+  if (name === 'tabsearch') renderTabSearch();
   if (name === 'stats') renderStats();
 }
 function closePanel() {
@@ -687,6 +693,23 @@ async function loadHistory() {
   const p = historyShell();
   histItems = await withSkeleton($('.scroll', p), () => window.api.hist('list', histQuery));
   renderHistory(true);
+  renderArchive();
+}
+let archiveOpen = false;
+async function renderArchive() {
+  const p = panes.history; const inner = $('.scroll .inner', p); if (!inner) return;
+  const old = $('.archbox', p); old && old.remove();
+  const list = await window.api.feat2('archive'); if (!list || !list.length) return;
+  const box = h('div', { class: 'archbox' });
+  const head = h('div', { class: 'vsection click', onclick: () => { archiveOpen = !archiveOpen; renderArchive(); } }, h('span', {}, T('Archivierte Tabs') + ' · ' + list.length), h('span', {}, archiveOpen ? '−' : '+'));
+  box.append(head);
+  if (archiveOpen) for (const it of list.slice(0, 60)) {
+    const row = h('div', { class: 'row' }, h('div', { class: 'rc', onclick: async () => { await window.api.feat2('archiveOpen', it.id); renderArchive(); } },
+      h('div', { class: 'ricon' }, favImg(it.favicon, it.url)), h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, it.title), h('div', { class: 'rsub' }, hostOf(it.url) + ' · ' + new Date(it.time).toLocaleDateString(I18N.locale())))));
+    swipeable(row, async () => { await collapse(row); await window.api.feat2('archiveDel', [it.id]); toast(T('Eintrag gelöscht'), async () => { await window.api.feat2('archiveRestore', [it]); renderArchive(); }); });
+    box.append(row);
+  }
+  inner.prepend(box);
 }
 function histRow(it) {
   const row = h('div', { class: 'row', 'data-id': it.id },
@@ -1269,7 +1292,9 @@ async function renderSettings() {
     S.brand.updateRepo ? updMsg : null,
     s.installed ? h('button', { class: 'btn primary', onclick: () => window.api.feat('defaultBrowser') }, T('Als Standardbrowser festlegen'))
       : h('p', {}, T('Als Standardbrowser festlegen geht nur mit der Installer Version, nicht mit der portablen EXE.')));
+  const archSeg = segs([['0', T('Nie')], ['3', '3 d'], ['7', '7 d'], ['14', '14 d'], ['30', '30 d']], String(s.archiveDays ?? 7), async v => { await window.api.feat2('archiveDays', +v); S.settings.archiveDays = +v; });
   const c8 = card('rocket', T('Leistung'),
+    h('div', {}, h('div', {}, T('Alte Tabs archivieren nach')), h('p', {}, T('Tabs, die du so lange nicht angeschaut hast, schließen sich und landen im Verlauf unter Archivierte Tabs.'))), archSeg,
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Animationen reduzieren')), h('p', {}, T('Spart Leistung auf schwächeren PCs.'))), redT),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Inaktive Tabs schlafen legen')), h('p', {}, T('Tabs, die du 20 Minuten nicht benutzt, geben ihren Speicher frei und laden beim Öffnen neu.'))), sleepT));
   const c5 = card('key', T('Daten & Sicherheit'),
@@ -1310,6 +1335,7 @@ findIn.addEventListener('keydown', (e) => {
 $('#findUp').onclick = () => doFind(false, true);
 $('#findDown').onclick = () => doFind(true, true);
 $('#findClose').onclick = closeFind;
+$('#findAll').onclick = () => { S.tabQuery = findIn.value; openPanel('tabsearch'); };
 window.api.on('find:result', (r) => {
   if (r.id !== S.active || !r.final) return;
   const c = $('#findCount'); c.textContent = r.total ? `${r.active}/${r.total}` : '0/0';
@@ -1464,6 +1490,94 @@ async function renderStats() {
     holdButton(T('Statistik löschen (halten)'), async () => { await window.api.feat('statsClear'); renderStats(); }))));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Statistik'))), sc);
   elastic(sc);
+}
+/* ---------- link preview ---------- */
+window.api.on('peek', (p) => {
+  body.classList.toggle('peeking', !!p);
+  if (p) $('#peekTitle').textContent = p.title || p.url;
+});
+$('#peekClose').onclick = () => window.api.feat2('peekClose');
+$('#peekTab').onclick = () => window.api.feat2('peekTab');
+$('#peek').addEventListener('click', (e) => { if (e.target.id === 'peek') window.api.feat2('peekClose'); });
+
+/* ---------- dead pages: offer the archived version ---------- */
+window.api.on('page404', (p) => {
+  if (p.id !== S.active) return;
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const close = () => { body.classList.remove('info'); syncLayout(); };
+  bar.append(h('span', { class: 'ico', html: ICON.globe }), h('span', { class: 'msg' }, T('Diese Seite gibt es nicht mehr. Im Internet Archive nachschauen?')),
+    h('button', { class: 'btn primary press', onclick: () => { window.api.feat2('wayback', p.id); close(); } }, T('Archivierte Version')),
+    h('button', { class: 'btn ghost press', onclick: close }, T('Nicht jetzt')));
+  body.classList.add('info'); syncLayout();
+  setTimeout(() => { if (bar.contains(document.activeElement) === false) close(); }, 15000);
+});
+
+/* ---------- watched pages ---------- */
+const WATCH_EVERY = [[15, '15 min'], [60, '1 h'], [180, '3 h'], [720, '12 h'], [1440, '24 h']];
+function relTime(ms) {
+  if (!ms) return T('noch nie');
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 1 ? T('gerade eben') : m < 60 ? T('vor {0} min', m) : m < 1440 ? T('vor {0} h', Math.round(m / 60)) : new Date(ms).toLocaleDateString(I18N.locale());
+}
+window.api.on('watches', (list) => {
+  S.watches = list;
+  $('#seg button[data-p="watch"]').classList.toggle('hasnew', list.some(w => w.changed));
+  if (S.panel === 'watch') drawWatch();
+});
+function renderWatch() {
+  const p = panes.watch; p.innerHTML = '';
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Beobachtete Seiten')),
+      h('button', { class: 'btn primary', onclick: () => window.api.feat2('watch') }, ico('plus'), T('Diese Seite'))),
+    h('div', { class: 'scroll' }, h('div', { class: 'inner' })));
+  elastic($('.scroll', p));
+  window.api.feat2('watches').then(l => { S.watches = l; drawWatch(true); });
+}
+function drawWatch(enter) {
+  const inner = $('.scroll .inner', panes.watch); if (!inner) return;
+  inner.innerHTML = '';
+  const list = S.watches || [];
+  if (!list.length) { inner.append(emptyState(T('Noch nichts beobachtet'), T('Öffne eine Seite und klick auf Diese Seite. Du bekommst eine Nachricht, sobald sich dort etwas ändert, z. B. ein Preis.'))); return; }
+  const rows = list.map(w => {
+    const every = h('select', { class: 'field', style: 'height:28px;width:auto;padding:0 6px;font-size:11.5px' }, WATCH_EVERY.map(([v, l]) => h('option', { value: v, selected: v === w.every ? '' : null }, T('alle {0}', l))));
+    every.onchange = async () => { S.watches = await window.api.feat2('watchEvery', { id: w.id, every: +every.value }); };
+    const row = h('div', { class: 'row' + (w.changed ? ' changed' : '') },
+      h('div', { class: 'rc', style: 'flex-wrap:wrap', onclick: (e) => { if (e.target.closest('select, button')) return; window.api.feat2('watchOpen', w.id); } },
+        h('div', { class: 'ricon' }, letterIcon(w.url)),
+        h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, w.title), h('div', { class: 'rsub' }, hostOf(w.url)),
+          h('div', { class: 'watchmeta' }, w.error ? '⚠ ' + w.error : T('Geprüft {0}', relTime(w.lastCheck)) + (w.lastChange ? ' · ' + T('geändert {0}', relTime(w.lastChange)) : '')),
+          w.changed && w.snippet ? h('div', { class: 'watchchg' }, '„' + w.snippet + '“') : null),
+        h('div', { style: 'display:flex;flex-direction:column;gap:4px;align-items:flex-end' }, every,
+          h('button', { class: 'mini press', title: T('Jetzt prüfen'), onclick: async (e) => { const b = e.currentTarget; b.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 900, iterations: 3 }); S.watches = await window.api.feat2('watchNow', w.id); drawWatch(); }, html: '<svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5V8h-3.5"/></svg>' }))));
+    swipeable(row, async () => { await collapse(row); S.watches = await window.api.feat2('watchDel', w.id); if (!S.watches.length) drawWatch(); });
+    return row;
+  });
+  inner.append(...rows); if (enter) stagger(rows);
+}
+
+/* ---------- search in all tabs ---------- */
+function renderTabSearch() {
+  const p = panes.tabsearch; p.innerHTML = '';
+  const q = h('input', { class: 'field', placeholder: T('In allen offenen Tabs suchen'), value: S.tabQuery || '' });
+  const res = h('div', { class: 'inner' });
+  let tm = 0;
+  const run = async () => {
+    S.tabQuery = q.value;
+    if (q.value.trim().length < 2) { res.innerHTML = ''; return; }
+    res.innerHTML = ''; res.append(skeleton(4));
+    const list = await window.api.feat2('searchTabs', q.value);
+    res.innerHTML = '';
+    if (!list.length) { res.append(emptyState(T('Nix gefunden'), T('Kein offener Tab enthält diesen Text.'))); return; }
+    const ql = q.value.trim();
+    const mark = (txt) => { const out = h('div', { class: 'snip' }); const low = txt.toLowerCase(), k = ql.toLowerCase(); let i = 0, j; while ((j = low.indexOf(k, i)) !== -1) { out.append(txt.slice(i, j), h('mark', {}, txt.slice(j, j + k.length))); i = j + k.length; } out.append(txt.slice(i)); return out; };
+    const rows = list.map(r => h('div', { class: 'row' }, h('div', { class: 'rc', style: 'align-items:flex-start', onclick: () => window.api.feat2('gotoTab', { id: r.id, q: ql }) },
+      h('div', { class: 'ricon' }, favImg(r.favicon, r.url)),
+      h('div', { class: 'rtext' }, h('div', { class: 'rtitle' }, r.title), h('div', { class: 'rsub' }, T('{0} Treffer', r.count) + ' · ' + hostOf(r.url)), ...r.snips.map(mark)))));
+    res.append(...rows); stagger(rows);
+  };
+  q.oninput = () => { clearTimeout(tm); tm = setTimeout(run, 250); };
+  p.append(h('div', { class: 'pane-head' }, h('div', { class: 'search' }, ico('search'), q)), h('div', { class: 'scroll' }, res));
+  elastic($('.scroll', p));
+  setTimeout(() => { q.focus(); if (q.value) run(); }, 60);
 }
 /* =====================================================================
    EVENTS FROM MAIN
