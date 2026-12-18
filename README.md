@@ -13,7 +13,7 @@
   <a href="LICENSE">MIT License</a> · <a href="#deutsch">Deutsch</a>
 </p>
 
-![Sorrel start page and settings](docs/settings-dark.png)
+![Sorrel with the settings panel open](docs/overview-dark.png)
 
 ## Features
 
@@ -33,10 +33,16 @@
 
 <table>
   <tr>
-    <td><img src="docs/newtab-dark.png" alt="Start page"></td>
-    <td><img src="docs/history-light.png" alt="Light mode with history panel"></td>
+    <td width="50%"><img src="docs/vault-dark.png" alt="Encrypted password vault"><br><sub>Encrypted password vault</sub></td>
+    <td width="50%"><img src="docs/history-light.png" alt="Light mode with history panel"><br><sub>Light mode, history with swipe to delete</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/permission-light.png" alt="Permission prompt"><br><sub>Sites have to ask before using camera or microphone</sub></td>
+    <td width="50%"><img src="docs/newtab-dark.png" alt="Start page"><br><sub>Start page with private tab</sub></td>
   </tr>
 </table>
+
+<p align="center"><img src="docs/security-settings.png" width="320" alt="Security and privacy settings"><br><sub>Security, privacy and site permission settings</sub></p>
 
 ## Privacy
 
