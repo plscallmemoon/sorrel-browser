@@ -1,10 +1,10 @@
 name: Release
 
 # Builds the Windows portable exe and the installer and attaches them to a GitHub release.
-# Runs when a version tag like v1.2.0 is pushed, or by hand from the Actions tab.
+# Runs when a release is published on GitHub (tag like v1.2.0), or by hand from the Actions tab.
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -44,9 +44,7 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: Sorrel ${{ github.event.inputs.tag || github.ref_name }}
-          body_path: RELEASE_NOTES.md
+          tag_name: ${{ github.event.inputs.tag || github.event.release.tag_name || github.ref_name }}
           files: |
             dist/Sorrel-Setup.exe
             dist/Sorrel.exe
