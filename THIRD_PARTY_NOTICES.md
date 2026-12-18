@@ -28,9 +28,11 @@ The fonts are redistributed unmodified as subsets in WOFF2 format, as allowed by
 
 ## Filter lists
 
-Sorrel does not ship any ad block filter lists. On first start (and every few days) the Ghostery adblocker library
-downloads a prebuilt engine based on public lists such as EasyList and EasyPrivacy from Ghostery's CDN.
-Those lists are maintained by their respective authors and are subject to their own licenses.
+Sorrel does not ship any ad block filter lists. On first start and once a day it downloads public lists and
+compiles them locally: EasyList, EasyPrivacy and Peter Lowe's list (from Ghostery's GitHub mirror) and the
+uBlock Origin lists (from the uBlockOrigin/uAssets GitHub repository, with Ghostery's mirror as fallback).
+Those lists are maintained by their respective authors and are subject to their own licenses
+(EasyList: GPLv3 / CC BY-SA 3.0, uBlock Origin filters: GPLv3).
 
 ## Logo
 

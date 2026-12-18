@@ -115,7 +115,7 @@ function defaultSettings() {
     sidebar: true, sidebarApps: null, focus: { sites: ['youtube.com', 'instagram.com', 'tiktok.com', 'twitch.tv', 'reddit.com', 'x.com'], until: 0 },
     checkUpdates: true, forceDark: {}, archive: [], archiveDays: 7, watches: [], lastActive: [],
     dupWarn: true, tabPreview: true, sortDownloads: true, pwGen: { len: 20, digits: true, symbols: true }, colors: [],
-    bounds: { width: 1320, height: 840 }, lastTabs: [], library: [], popupBlock: true, popupAllow: [], strictBlock: false, strictOff: [], liquidScroll: true
+    bounds: { width: 1320, height: 840 }, lastTabs: [], library: [], popupBlock: true, popupAllow: [], strictBlock: false, strictOff: [], liquidScroll: true, adblockPaused: []
   });
 }
 const persistHistory = () => saveSoon('history', () => history.slice(0, 5000));
@@ -370,7 +370,8 @@ function createTab(url, activate = true, afterId = null, priv = false, opts = {}
     webPreferences: {
       preload: path.join(__dirname, 'preload-tab.js'),
       partition: priv ? PRIVATE_PARTITION : opts.container ? 'persist:container-' + opts.container : undefined, navigateOnDragDrop: false,
-      contextIsolation: true, sandbox: true, spellcheck: false, backgroundThrottling: true
+      contextIsolation: true, sandbox: true, spellcheck: false, backgroundThrottling: true,
+      nodeIntegrationInSubFrames: true // only lets the sandboxed preloads run in iframes too (ad block fixes for embedded players), no Node.js
     }
   });
   view.setBackgroundColor(pageBg());
@@ -581,16 +582,38 @@ function updateHistoryTitle(url, title) {
 /* ---------- adblock ---------- */
 let blocker = null;
 let blockedFlush = null;
+// Filter lists: EasyList and EasyPrivacy from Ghostery's mirror, the uBlock Origin lists (which carry most
+// anti adblock fixes for video hosts) fresh from uBlock Origin itself, with the mirror as fallback.
+const GH_LISTS = 'https://raw.githubusercontent.com/ghostery/adblocker/master/packages/adblocker/assets';
+const UBO_LISTS = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters';
+function filterLists() {
+  const ubo = ['badware', 'filters', 'filters-2020', 'filters-2021', 'filters-2022', 'filters-2023', 'filters-2024', 'filters-2025', 'filters-2026', 'quick-fixes', 'resource-abuse', 'unbreak', 'privacy'];
+  if (settings.cookieBanners) ubo.push('annoyances-others', 'annoyances-cookies');
+  const l = [GH_LISTS + '/easylist/easylist.txt', GH_LISTS + '/peter-lowe/serverlist.txt', GH_LISTS + '/easylist/easyprivacy.txt', ...ubo.map(n => `${UBO_LISTS}/${n}.txt`)];
+  if (settings.cookieBanners) l.push(GH_LISTS + '/easylist/easylist-cookie.txt');
+  return l;
+}
+function listFetch() {
+  const fetch = require('cross-fetch');
+  const one = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
+  return async (url, o) => {
+    try { return await one(url, o); } catch {}
+    if (url.startsWith(UBO_LISTS)) { try { return await one(url.replace(UBO_LISTS, GH_LISTS + '/ublock-origin'), o); } catch {} }
+    if (/\.txt$/.test(url)) return new fetch.Response('', { status: 200 }); // a missing list must not break the whole blocker
+    throw new Error('fetch failed: ' + url);
+  };
+}
+const ENGINE_CACHE = () => P(settings.cookieBanners ? 'adblock2-full.bin' : 'adblock2.bin');
+async function buildEngine(force) {
+  const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+  for (const old of ['adblock-engine.bin', 'adblock-full.bin']) { try { fs.unlinkSync(P(old)); } catch {} }
+  const cachePath = ENGINE_CACHE();
+  try { if (force || Date.now() - fs.statSync(cachePath).mtimeMs > 864e5) fs.unlinkSync(cachePath); } catch {} // refresh once a day
+  return ElectronBlocker.fromLists(listFetch(), filterLists(), {}, { path: cachePath, read: fs.promises.readFile, write: fs.promises.writeFile });
+}
 async function initAdblock() {
   try {
-    const { ElectronBlocker } = require('@ghostery/adblocker-electron');
-    const fetch = require('cross-fetch');
-    const cache = P('adblock-engine.bin');
-    try { if (Date.now() - fs.statSync(cache).mtimeMs > 4 * 864e5) fs.unlinkSync(cache); } catch {}
-    const factory = settings.cookieBanners ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking';
-    const cachePath = settings.cookieBanners ? P('adblock-full.bin') : cache;
-    try { if (Date.now() - fs.statSync(cachePath).mtimeMs > 4 * 864e5) fs.unlinkSync(cachePath); } catch {}
-    blocker = await ElectronBlocker[factory](fetch, { path: cachePath, read: fs.promises.readFile, write: fs.promises.writeFile });
+    blocker = await buildEngine();
     hookBlocker();
     if (settings.adblock) { blocker.enableBlockingInSession(session.defaultSession); if (privateSes) blocker.enableBlockingInSession(privateSes); }
     send('adblock:ready', true);
@@ -599,7 +622,34 @@ async function initAdblock() {
     setTimeout(initAdblock, 60000);
   }
 }
+// Ghostery's Electron helper injects cosmetic rules and scriptlets only into the top frame and also into
+// our own UI window. This version skips everything that is not a web page and injects into the frame that
+// asked, so anti adblock fixes also reach embedded video players.
+function patchCosmetics() {
+  if (!blocker || blocker.__sorrel) return;
+  blocker.__sorrel = true;
+  const { parse } = require('tldts-experimental');
+  blocker.onInjectCosmeticFilters = async (event, url, msg) => {
+    if (!/^https?:/i.test(url || '')) return;
+    if (win && event.sender === win.webContents) return;
+    const p = parse(url), first = msg === undefined;
+    const { active, styles, scripts } = blocker.getCosmeticsFilters({
+      domain: p.domain || '', hostname: p.hostname || '', url,
+      classes: msg?.classes, hrefs: msg?.hrefs, ids: msg?.ids,
+      getBaseRules: first, getInjectionRules: first, getExtendedRules: false, getRulesFromHostname: first, getRulesFromDOM: !first,
+      callerContext: { frameId: event.frameId, processId: event.processId, lifecycle: msg?.lifecycle }
+    });
+    if (active === false) return;
+    const frame = event.senderFrame, isMain = !frame || frame === event.sender.mainFrame;
+    if (styles.length) {
+      if (isMain) event.sender.insertCSS(styles, { cssOrigin: 'user' }).catch(() => {});
+      else frame.executeJavaScript(`(()=>{try{const s=new CSSStyleSheet();s.replaceSync(${JSON.stringify(styles)});document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(e){}})()`, true).catch(() => {});
+    }
+    for (const sc of scripts) (isMain ? event.sender : frame).executeJavaScript(sc, true).catch(() => {});
+  };
+}
 function hookBlocker() {
+  patchCosmetics();
   applyStrict();
     blocker.on('request-blocked', (req) => {
       stats.blocked++;
@@ -1462,15 +1512,14 @@ async function checkForUpdate(manual) {
 }
 
 // --- cookie banner filters: switch between "ads + tracking" and "full" (includes cookie notice lists) ---
+let rebuildForce = false;
 async function rebuildBlocker() {
   if (!blocker) return;
   const { ElectronBlocker } = require('@ghostery/adblocker-electron'); const fetch = require('cross-fetch');
   const sessions = [session.defaultSession, privateSes, sidebarSes, ...containerSessions.values()].filter(Boolean);
   for (const ses of sessions) try { if (blocker.isBlockingEnabled(ses)) blocker.disableBlockingInSession(ses); } catch {}
-  const cache = P(settings.cookieBanners ? 'adblock-full.bin' : 'adblock-engine.bin');
-  const factory = settings.cookieBanners ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking';
   try {
-    blocker = await ElectronBlocker[factory](fetch, { path: cache, read: fs.promises.readFile, write: fs.promises.writeFile });
+    blocker = await buildEngine(rebuildForce); rebuildForce = false;
     hookBlocker();
     if (settings.adblock) for (const ses of sessions) try { blocker.enableBlockingInSession(ses); } catch {}
   } catch (e) { console.error(e); }
@@ -1987,8 +2036,11 @@ function popupBlocked(id, url) {
 /* ---------- strict mode: third party scripts and frames are blocked (like uBlock hard mode) ---------- */
 let strictAdded = [];
 function strictFilters() {
-  if (!settings.strictBlock) return [];
-  const f = ['*$third-party,script', '*$third-party,subdocument'];
+  const f = [];
+  // paused sites (and the video players embedded in them): no blocking, no hiding, no scriptlets. Popups stay blocked.
+  for (const p of settings.adblockPaused || []) for (const d of [p.site, ...(p.frames || [])]) f.push(`@@*$domain=${d}`, `@@||${d}^$elemhide`, `${d}#@#+js()`);
+  if (!settings.strictBlock) return f;
+  f.push('*$third-party,script', '*$third-party,subdocument');
   for (const d of settings.strictOff || []) f.push(`@@*$third-party,script,domain=${d}`, `@@*$third-party,subdocument,domain=${d}`);
   return f;
 }
@@ -2006,6 +2058,18 @@ function toggleStrictSite(id) {
   settings.strictOff = [...l]; persistSettings(); applyStrict();
   tabs.get(id ?? activeId)?.view.webContents.reload();
 }
+const isPaused = (d) => (settings.adblockPaused || []).some(p => p.site === d);
+function togglePause(id) {
+  const wc = tabs.get(id ?? activeId)?.view.webContents; const u = wc?.getURL() || ''; const d = siteOf(u); if (!d) return;
+  if (isPaused(d)) { settings.adblockPaused = settings.adblockPaused.filter(p => p.site !== d); send('toast', T('Adblocker auf {0} wieder an', d)); }
+  else {
+    // also pause the sites of embedded frames (video players live on their own host)
+    let frames = []; try { frames = [...new Set(wc.mainFrame.framesInSubtree.map(f => siteOf(f.url)).filter(x => x && x !== d))].slice(0, 12); } catch {}
+    settings.adblockPaused = [...(settings.adblockPaused || []), { site: d, frames }];
+    send('toast', T('Adblocker auf {0} pausiert, Popups werden weiter geblockt', d));
+  }
+  persistSettings(); applyStrict(); wc.reload();
+}
 function shieldMenu() {
   const wc = tabs.get(activeId)?.view.webContents; const u = wc?.getURL() || ''; const web = /^https?:/.test(u); const d = siteOf(u);
   Menu.buildFromTemplate([
@@ -2013,6 +2077,7 @@ function shieldMenu() {
     { label: T('Strenger Modus (fremde Skripte blocken)'), type: 'checkbox', checked: !!settings.strictBlock, click: () => { settings.strictBlock = !settings.strictBlock; persistSettings(); applyStrict(); if (wc) wc.reload(); send('settingsChanged', pubSettings()); } },
     { label: T('Popups blockieren'), type: 'checkbox', checked: settings.popupBlock !== false, click: () => { settings.popupBlock = !settings.popupBlock; persistSettings(); send('settingsChanged', pubSettings()); } },
     { type: 'separator' },
+    { label: T('Adblocker auf {0} pausieren', d || '…'), type: 'checkbox', enabled: web, checked: isPaused(d), click: () => togglePause(activeId) },
     { label: T('Strenger Modus auf {0} aus', d || '…'), type: 'checkbox', enabled: web && !!settings.strictBlock, checked: (settings.strictOff || []).includes(d), click: () => toggleStrictSite(activeId) },
     { label: T('Popups auf {0} erlauben', d || '…'), type: 'checkbox', enabled: web, checked: (settings.popupAllow || []).includes(d), click: () => { const l = new Set(settings.popupAllow || []); l.has(d) ? l.delete(d) : l.add(d); settings.popupAllow = [...l]; persistSettings(); } }
   ]).popup({ window: win });
@@ -2173,6 +2238,19 @@ function runAct(act, id = activeId) {
 
 function setupFeature4Ipc() {
   const isUI = (e) => win && e.sender === win.webContents;
+  ipcMain.on('page:cosm', (e, url) => {
+    // note: assigning returnValue answers right away, so it is assigned exactly once
+    let out = null;
+    try {
+      if (blocker && settings.adblock && !appLocked && /^https?:/i.test(url || '') && blocker.isBlockingEnabled(e.sender.session)) {
+        const p = require('tldts-experimental').parse(url);
+        const { active, styles, scripts } = blocker.getCosmeticsFilters({ domain: p.domain || '', hostname: p.hostname || '', url,
+          getBaseRules: true, getInjectionRules: true, getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false });
+        if (active !== false) out = { styles, scripts };
+      }
+    } catch {}
+    e.returnValue = out;
+  });
   const tabOf = (e) => [...tabs].find(([, x]) => x.view.webContents === e.sender);
   ipcMain.on('page:link', (e, href) => { const t = tabOf(e); if (t && typeof href === 'string') t[1].lastLink = { href, time: Date.now() }; });
   ipcMain.on('page:files', (e, paths, urls) => {
@@ -2185,6 +2263,9 @@ function setupFeature4Ipc() {
     switch (a) {
       case 'act': runAct(arg); return true;
       case 'shieldMenu': shieldMenu(); return true;
+      case 'refreshLists': rebuildForce = true; await rebuildBlocker(); return true;
+      case 'paused': return (settings.adblockPaused || []).map(p => p.site);
+      case 'unpause': settings.adblockPaused = (settings.adblockPaused || []).filter(p => p.site !== arg); persistSettings(); applyStrict(); return (settings.adblockPaused || []).map(p => p.site);
       case 'popupOpen': { const t = tabs.get(arg.id); if (t && /^https?:/i.test(arg.url)) createTab(arg.url, true, arg.id, !!t.priv); return true; }
       case 'popupAllow': { if (arg.site) { settings.popupAllow = [...new Set([...(settings.popupAllow || []), arg.site])]; persistSettings(); } return true; }
       case 'internal': openInternal(arg); return true;
@@ -2295,10 +2376,17 @@ function lockRemove(pw) {
   return { ok: true };
 }
 // while locked only these UI channels work, everything else is ignored
-const LOCK_OK = new Set(['init', 'ui:ready', 'win', 'win:drag', 'layout', 'applock']);
+const LOCK_OK = new Set(['init', 'ui:ready', 'win', 'win:drag', 'layout', 'applock', 'page:cosm']); // page:cosm is synchronous and must always answer
 {
-  const h0 = ipcMain.handle.bind(ipcMain), o0 = ipcMain.on.bind(ipcMain);
-  ipcMain.handle = (ch, fn) => h0(ch, (e, ...a) => (appLocked && !LOCK_OK.has(ch) ? null : fn(e, ...a)));
+  const h0 = ipcMain.handle.bind(ipcMain), o0 = ipcMain.on.bind(ipcMain), r0 = ipcMain.removeHandler.bind(ipcMain);
+  const ghost = new Set();
+  ipcMain.handle = (ch, fn) => {
+    // the adblocker registers its handlers once per session, which Electron refuses the second time.
+    // Keep the first one (it is session independent) so private and container tabs get blocking too.
+    if (String(ch).startsWith('@ghostery/')) { if (ghost.has(ch)) return; ghost.add(ch); }
+    return h0(ch, (e, ...a) => (appLocked && !LOCK_OK.has(ch) ? null : fn(e, ...a)));
+  };
+  ipcMain.removeHandler = (ch) => { if (!String(ch).startsWith('@ghostery/')) r0(ch); };
   ipcMain.on = (ch, fn) => o0(ch, (e, ...a) => { if (!(appLocked && !LOCK_OK.has(ch))) fn(e, ...a); });
 }
 function setupLockIpc() {

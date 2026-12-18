@@ -27,6 +27,7 @@ Please do not rely on it as your only password manager for critical accounts.
 * Global Privacy Control and Do Not Track headers are sent (can be switched off).
 * Private tabs use an in memory session that is wiped when the last private tab closes.
 * Spell check dictionaries are not downloaded, no telemetry.
+* Tabs allow the sandboxed preload scripts to run in iframes (`nodeIntegrationInSubFrames`, no Node.js access) so ad block rules reach embedded players. Embedded frames never get the password capture.
 * Popup blocker: new windows open only from a real link click or from the same site. Optional strict mode blocks all third party scripts and frames.
 * Closed tabs are muted, stopped and destroyed right away (no beforeunload wait), so nothing keeps running in the background.
 

@@ -1,5 +1,17 @@
 // Runs in every tab. Only exposes an API on internal app:// pages.
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
+
+// Ad block rules for embedded frames (video players etc.). The adblocker only handles the top frame, so frames ask
+// here synchronously at document start, before the frame's own scripts run (like uBlock's scriptlets).
+if (/^https?:$/.test(location.protocol) && window !== window.top) {
+  try {
+    const r = ipcRenderer.sendSync('page:cosm', location.href);
+    if (r) {
+      if (r.styles) webFrame.insertCSS(r.styles, { cssOrigin: 'user' });
+      for (const sc of r.scripts || []) webFrame.executeJavaScript(sc).catch(() => {});
+    }
+  } catch {}
+}
 
 if (location.protocol === 'app:' && location.host === 'newtab') {
   // drop files or links on the start page to open them
@@ -22,8 +34,8 @@ if (location.protocol === 'app:' && location.host === 'newtab') {
     focus: () => ipcRenderer.invoke('page', 'focus'),
     focusStop: () => ipcRenderer.invoke('page', 'focusStop')
   });
-} else if (/^https?:$/.test(location.protocol)) {
-  // password capture on form submit
+} else if (/^https?:$/.test(location.protocol) && window === window.top) {
+  // password capture on form submit (top frame only, never from embedded frames)
   const userFor = (pw) => {
     const scope = pw.form || document;
     const inputs = [...scope.querySelectorAll('input')].filter(i => /^(text|email|tel|)$/.test(i.type) && i.offsetParent !== null);

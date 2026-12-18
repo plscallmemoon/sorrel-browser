@@ -54,7 +54,8 @@
 * **Reverse image search**: right click an image and search it with Google Lens, Bing, TinEye or Yandex
 * **Download sorter**: images, videos, music, documents, archives and programs land in their own subfolders
 * **Browser lock**: its own password, asked at start, after inactivity and when Windows locks. History, bookmarks, notes, settings and *My pages* are then encrypted with it, with a recovery code if you forget it
-* **Popup blocker** against ad tabs that open when you click anywhere, and an optional **strict mode** like uBlock's hard mode (blocks all third party scripts and frames, can be turned off per site by right clicking the shield)
+* **Pause the ad blocker per site** from the shield menu, for sites that say "please disable your ad blocker". Embedded video players are paused with it, popups stay blocked
+* **Popup blocker** against ad tabs that open when you click anywhere, and an optional **strict mode** like uBlock's hard mode (blocks all third party scripts and frames, can be turned off per site from the shield menu)
 * **Settings, history, downloads and all other panels** open on the side or as their own tab (button next to close, or Ctrl+,)
 * **Drag and drop**: drop images, files or links on the + button or the tab strip to open them
 * **My pages**: drop HTML files from your PC into the browser and keep them there, open them any time
@@ -86,7 +87,7 @@
 ## Privacy
 
 * No telemetry, no accounts, no analytics.
-* Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days) and, if enabled, one update check against the GitHub releases API at startup. Watched pages are loaded in the background at the interval you choose. Everything else is the websites you open and the search engine you choose.
+* Network requests Sorrel makes on its own: downloading the filter lists (EasyList via Ghostery's GitHub mirror, uBlock Origin's lists from its GitHub repository) on first start and once a day and, if enabled, one update check against the GitHub releases API at startup. Watched pages are loaded in the background at the interval you choose. Everything else is the websites you open and the search engine you choose.
 * QR codes, generated passwords and colour picks are made locally. Reverse image search only sends the image address to the service you pick, and only when you click it.
 * Favicons are taken from the pages you visit. No third party favicon service is used.
 * History, bookmarks and settings are encrypted at rest with Windows DPAPI. Details in [SECURITY.md](SECURITY.md).

@@ -472,13 +472,8 @@ $('#star').onclick = async () => {
 };
 $('#keyBtn').onclick = () => openPanel('vault');
 $('#shield').addEventListener('contextmenu', (e) => { e.preventDefault(); window.api.feat4('shieldMenu'); });
-$('#shield').onclick = async () => {
-  const on = body.classList.contains('adoff');
-  const s = await window.api.settings('adblock', on); S.settings = s;
-  body.classList.toggle('adoff', !s.adblock);
-  if (s.adblock) burst($('#shield'), 10);
-  if (S.panel === 'settings') renderSettings();
-};
+// the shield opens the ad block menu: on or off, pause for this site, strict mode, popups
+$('#shield').onclick = () => window.api.feat4('shieldMenu');
 $('#themeBtn').onclick = (e) => switchTheme(e);
 for (const b of $$('.wb')) b.onclick = () => window.api.win(b.dataset.w);
 // dragging the title bar while in fullscreen drops back to a normal window that follows the mouse
@@ -1215,11 +1210,21 @@ async function renderSettings() {
     const b = h('button', { class: 'toggle' + (s[key] ? ' on' : ''), onclick: async () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); S.settings = await window.api.settings(key, on); onChange && onChange(on); } });
     return h('div', { class: 'srow' }, h('div', {}, h('div', {}, label), desc ? h('p', {}, desc) : null), b);
   };
-  const c3 = card('shield', T('Adblocker'), h('div', { class: 'srow' }, h('p', {}, T('Blockt Werbung und Tracker mit den Ghostery Filterlisten. Werden alle paar Tage automatisch aktualisiert.')), adT),
+  const pausedBox = h('div', {});
+  window.api.feat4('paused').then(function fill(list) {
+    pausedBox.innerHTML = '';
+    if (!list || !list.length) return;
+    pausedBox.append(h('div', { style: 'color:var(--muted);font-size:12px;margin:4px 0' }, T('Pausierte Seiten')),
+      ...list.map(d => h('div', { class: 'srow' }, h('span', { class: 'hexval' }, d), h('button', { class: 'mini press', title: T('Adblocker wieder an'), html: ICON.x, onclick: async () => fill(await window.api.feat4('unpause', d)) }))));
+  });
+  const c3 = card('shield', T('Adblocker'), h('div', { class: 'srow' }, h('p', {}, T('Blockt Werbung und Tracker mit EasyList und den uBlock Origin Listen. Die werden jeden Tag automatisch aktualisiert.')), adT),
     tog('cookieBanners', T('Cookie Banner ausblenden'), T('Blendet die meisten Cookie Hinweise und andere Störer automatisch aus.')),
     tog('popupBlock', T('Popups blockieren'), T('Neue Fenster öffnen sich nur noch, wenn du wirklich auf einen Link klickst. Werbe Tabs beim Klicken irgendwo auf der Seite werden geblockt.')),
-    tog('strictBlock', T('Strenger Modus'), T('Blockt alle Skripte und Frames von fremden Seiten, wie der harte Modus von uBlock. Sehr gründlich, aber manche Seiten gehen dann kaputt. Rechtsklick aufs Schild schaltet ihn pro Seite aus.')),
-    h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Insgesamt geblockt')), h('span', { class: 'odo', id: 'odoTotal', style: 'color:var(--accent)' })));
+    tog('strictBlock', T('Strenger Modus'), T('Blockt alle Skripte und Frames von fremden Seiten, wie der harte Modus von uBlock. Sehr gründlich, aber manche Seiten gehen dann kaputt. Ein Klick aufs Schild schaltet ihn pro Seite aus.')),
+    h('div', { class: 'srow' }, h('span', { style: 'color:var(--muted)' }, T('Insgesamt geblockt')), h('span', { class: 'odo', id: 'odoTotal', style: 'color:var(--accent)' })),
+    pausedBox,
+    h('p', {}, T('Zeigt eine Seite trotzdem „Bitte Adblocker ausschalten“? Klick aufs Schild und dann auf pausieren. Eingebettete Video Player werden mit pausiert, Popups bleiben trotzdem geblockt.')),
+    h('button', { class: 'btn', style: 'width:100%', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = T('Aktualisiere…'); await window.api.feat4('refreshLists'); b.disabled = false; b.lastChild.textContent = T('Filterlisten jetzt aktualisieren'); burst(b, 12); toast(T('Filterlisten aktualisiert')); } }, ico('upload'), h('span', {}, T('Filterlisten jetzt aktualisieren'))));
   const PRESETS = ['#F5B5C5', '#A7C7E7', '#8FB996', '#C9B6F2', '#F7C98B', '#F49C8B', '#8ED1C6', '#E6E6E6'];
   const hexv = h('span', { class: 'hexval' }, s.accent.toUpperCase());
   const sws = h('div', { class: 'swatches' });
