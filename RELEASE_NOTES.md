@@ -6,24 +6,20 @@
 | `Sorrel.exe` | Portable version, no installation needed. |
 | `SHA256SUMS.txt` | Checksums to verify the downloads. |
 
-The files are built automatically by GitHub Actions from this exact tag. They are not code signed, so Windows SmartScreen may warn the first time: click **More info** and **Run anyway**.
+The files are built automatically by GitHub Actions from this exact tag and appear here a few minutes after publishing. They are not code signed, so Windows SmartScreen may warn the first time: click **More info** and **Run anyway**.
 
-## New in 1.2
+## New in 1.3
 
-* **Volume per tab**: scroll over the speaker icon on a tab, or pick a level in the tab menu
-* **Video speed on every site** (Ctrl+Shift+. faster, Ctrl+Shift+, slower)
-* **Force dark mode per site**
-* **Link preview**: Shift + click on a link opens a floating preview
-* **Watch pages** for changes and get a Windows notification, e.g. when a price drops
-* **Search all open tabs** at once (Ctrl+Shift+F)
-* **Dead links**: 404 pages offer the archived copy from the Internet Archive
-* **Tab archive**: tabs you did not look at for a while close and wait in History
-* Fixed: pages without their own background were shown on a dark background
-
-## Also included since 1.0
-
-Tabs with groups, workspaces and split view, container tabs, sidebar web apps, reader view, picture in picture, full page screenshots, find on page, zoom per site, ad and cookie banner blocking, encrypted password vault with recovery, site permission prompts, HTTPS first, private tabs, focus mode, notes per site, time statistics, 6 languages and custom colours.
+- **Tab preview**: hover over a tab to see a small picture of the page
+- **Duplicate tabs**: a hint when a page is already open, plus *Close duplicate tabs* in the tab and tools menu
+- **QR code** button in the address bar, to open the page on your phone
+- **Colour picker** (tools menu or right click): the hex code goes to the clipboard, your last colours are kept
+- **Password generator** with length, numbers and symbols, and *Insert strong password* when you right click a password field
+- **Reverse image search** with Google Lens, Bing, TinEye or Yandex (right click an image)
+- **Download sorter**: downloads land in subfolders like Images, Videos, Music, Documents, Archives and Programs
+- All three new behaviours can be switched off under *Settings → Tabs & downloads*
+- The version number in the settings footer is now correct
 
 ---
 
-**Deutsch:** Neu in 1.2 sind Lautstärke pro Tab, Video Tempo auf jeder Seite, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links und das Tab Archiv. `Sorrel-Setup.exe` installiert den Browser, `Sorrel.exe` läuft ohne Installation.
+**Deutsch:** Neu in 1.3 sind Tab Vorschau beim Hovern, Hinweis bei doppelten Tabs, QR Code fürs Handy, Farbpipette, Passwort Generator mit Rechtsklick Einfügen, Bild rückwärts suchen und automatisch sortierte Downloads. `Sorrel-Setup.exe` installiert den Browser, `Sorrel.exe` läuft ohne Installation.

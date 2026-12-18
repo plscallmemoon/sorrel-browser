@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'">
+<style>
+@font-face { font-family: Grotesk; src: url(fonts/grotesk.woff2) format('woff2'); font-weight: 300 700; }
+@font-face { font-family: Mono; src: url(fonts/mono.woff2) format('woff2'); font-weight: 500; }
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { font: 400 12.5px/1.35 Grotesk, system-ui, sans-serif; color: var(--text); }
+.card { position: relative; height: 100%; border-radius: 14px; background: var(--surface); border: 1px solid var(--line2); display: flex; flex-direction: column; overflow: hidden; }
+.in { animation: in .22s cubic-bezier(.22,1,.36,1); }
+.reduce .in { animation: none; }
+@keyframes in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+
+/* tab preview */
+.tip .shot { flex: 1; min-height: 0; background: var(--elev) center top / cover no-repeat; border-bottom: 1px solid var(--line); }
+.tip .meta { padding: 8px 11px 9px; }
+.tip .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tip .h { color: var(--muted); font: 500 10.5px Mono, monospace; margin-top: 2px; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
+.tip .badge { color: var(--accent); background: var(--asoft); border-radius: 5px; padding: 1px 5px; font-family: Grotesk, sans-serif; }
+
+/* QR code */
+.qr { padding: 14px; align-items: center; cursor: default; }
+.qr .tile { width: 200px; height: 200px; padding: 12px; border-radius: 12px; background: #fff; display: grid; place-items: center; }
+.qr .tile svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+.qr .t { margin-top: 12px; font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qr .h { color: var(--accent); font: 500 10.5px Mono, monospace; margin-top: 2px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qr .hint { margin-top: 10px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.qr .hint svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.qr .x { position: absolute; top: 9px; right: 9px; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s, transform .15s; }
+.qr .x:hover { background: var(--asoft); color: var(--accent); transform: scale(1.08); }
+.qr .x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const root = document.getElementById('root');
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+function close() { document.title = 'close' + Date.now(); }
+function render(o) {
+  const st = document.documentElement.style;
+  for (const k of ['surface', 'elev', 'line', 'line2', 'text', 'muted', 'accent', 'asoft']) st.setProperty('--' + k, o.pal[k]);
+  document.body.classList.toggle('reduce', !!o.reduce);
+  root.innerHTML = '';
+  const d = o.data || {};
+  if (o.kind === 'tip') {
+    const c = el('div', 'card tip in');
+    if (d.img) { const s = el('div', 'shot'); s.style.backgroundImage = `url("${d.img}")`; c.append(s); }
+    const m = el('div', 'meta'); m.append(el('div', 't', d.title || ''));
+    const h = el('div', 'h'); if (d.host) h.append(el('span', '', d.host));
+    if (d.sleeping) h.append(el('span', 'badge', d.labels.sleeping));
+    if (d.priv) h.append(el('span', 'badge', d.labels.priv));
+    m.append(h); c.append(m); root.append(c);
+  } else if (o.kind === 'qr') {
+    const c = el('div', 'card qr in');
+    const x = el('button', 'x'); x.title = d.labels.close; x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>'; x.onclick = close;
+    const tile = el('div', 'tile'); tile.innerHTML = d.svg; // generated locally by qrcode-generator, contains only rect/path data
+    const hint = el('div', 'hint'); hint.innerHTML = '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>'; hint.append(el('span', '', d.labels.hint));
+    c.append(x, tile, el('div', 't', d.title), el('div', 'h', d.host), hint);
+    root.append(c);
+  }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+</script>
+</body>
+</html>

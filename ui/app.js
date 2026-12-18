@@ -283,14 +283,17 @@ function makeTab(t) {
   el.addEventListener('pointerdown', (e) => { if (e.button === 0) tabDrag(e, el); });
   el.addEventListener('auxclick', (e) => { if (e.button === 1) window.api.tab('close', t.id); });
   el.addEventListener('dblclick', () => window.api.tab('duplicate', t.id));
-  el.addEventListener('contextmenu', (e) => { e.preventDefault(); window.api.tab('menu', t.id); });
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); tipLeave(); window.api.tab('menu', t.id); });
+  el.addEventListener('pointerenter', () => tipEnter(t.id, el));
+  el.addEventListener('pointerleave', tipLeave);
+  el.addEventListener('pointerdown', tipLeave, true);
   return el;
 }
 
 function renderTab(t) {
   const el = tabEl(t.id); if (!el) return;
   const title = isNewtab(t.url) ? T('Neuer Tab') : (t.title || t.url);
-  el.querySelector('.tt').textContent = title; el.title = title;
+  el.querySelector('.tt').textContent = title; el.title = S.settings && S.settings.tabPreview ? '' : title;
   el.classList.toggle('loading', !!t.loading);
   el.classList.toggle('sleeping', !!t.sleeping);
   el.classList.toggle('audible', !!t.audible && !t.muted);
@@ -405,6 +408,7 @@ function applyActive(t, extra = {}) {
   $('#star').classList.toggle('on', !!t.bookmarked);
   const zb = $('#zoomBtn'); zb.classList.toggle('show', !!t.zoom && t.zoom !== 100); zb.textContent = (t.zoom || 100) + '%';
   $('#readerBtn').classList.toggle('show', /^https?:/.test(t.url));
+  $('#qrBtn').classList.toggle('show', /^https?:/.test(t.url));
   if (S.findOpen && !body.classList.contains('finding')) closeFind();
   $('#star').style.display = t.url.startsWith('app:') ? 'none' : '';
   const k = $('#keyBtn'); const show = t.vaultMatches > 0 || t.vaultMatches === -1 && hasPwField(t);
@@ -526,6 +530,7 @@ function shortcut(act) {
     case 'back': window.api.tab('back', S.active); break;
     case 'forward': window.api.tab('forward', S.active); break;
     case 'fullscreen': window.api.win('full'); break;
+    case 'qr': openQr(); break;
     case 'nexttab': case 'prevtab': {
       const i = order.indexOf(S.active); if (i < 0) break;
       const n = order[(i + (act === 'nexttab' ? 1 : -1) + order.length) % order.length];
@@ -548,7 +553,7 @@ document.addEventListener('keydown', (e) => {
 /* =====================================================================
    SIDE PANEL
    ===================================================================== */
-const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'watch', 'settings', 'tabsearch'];
+const PANES = ['bookmarks', 'history', 'downloads', 'vault', 'notes', 'stats', 'watch', 'settings', 'tabsearch', 'pwgen'];
 const panes = {};
 for (const p of PANES) { panes[p] = h('div', { class: 'pane hidden', 'data-p': p }); $('#panes').append(panes[p]); }
 for (const b of $$('#seg button')) b.onclick = () => openPanel(b.dataset.p);
@@ -587,6 +592,7 @@ function openPanel(name) {
   if (name === 'watch') renderWatch();
   if (name === 'tabsearch') renderTabSearch();
   if (name === 'stats') renderStats();
+  if (name === 'pwgen') renderPwGen();
 }
 function closePanel() {
   S.panel = null; body.classList.remove('panel-open'); syncLayout(); moveSeg(); clearSelection();
@@ -858,8 +864,9 @@ function meterFor(input) {
 }
 function genPassword(len = 20) {
   const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#$%&*+-?@_';
-  const a = new Uint32Array(len); crypto.getRandomValues(a);
-  return [...a].map(x => cs[x % cs.length]).join('');
+  const out = []; const lim = Math.floor(2 ** 32 / cs.length) * cs.length; const a = new Uint32Array(1);
+  while (out.length < len) { crypto.getRandomValues(a); if (a[0] < lim) out.push(cs[a[0] % cs.length]); } // rejection sampling, no bias
+  return out.join('');
 }
 async function renderVault() {
   const p = panes.vault; p.innerHTML = '';
@@ -977,6 +984,7 @@ async function vaultOpen(p) {
     h('div', { class: 'vtools' },
       h('button', { class: 'btn ghost', onclick: () => vaultChangePw(p) }, ico('key'), T('Passwort ändern')),
       h('button', { class: 'btn ghost', onclick: () => vaultRecoverySetup(p) }, h('span', { html: ICON.shieldlock, style: 'display:grid' }), S.vault.hasRecovery ? T('Wiederherstellung') : T('Wiederherstellung einrichten')),
+      h('button', { class: 'btn ghost', onclick: () => openPanel('pwgen') }, ico('dice'), T('Generator')),
       h('button', { class: 'btn ghost', onclick: () => importCsv() }, ico('upload'), T('CSV importieren')),
       h('button', { class: 'btn ghost', onclick: async () => { const r = await window.api.vault('backup'); if (r.ok) toast(T('Verschlüsseltes Backup gespeichert')); } }, ico('folder'), T('Backup'))));
   if (!S.vault.hasRecovery) list.before(h('div', { class: 'vhint', onclick: () => vaultRecoverySetup(p) }, h('span', { html: ICON.shieldlock, style: 'display:grid;color:var(--accent)' }), h('span', {}, T('Richte eine Wiederherstellung ein, falls du dein Master Passwort vergisst.'))));
@@ -1297,11 +1305,15 @@ async function renderSettings() {
     h('div', {}, h('div', {}, T('Alte Tabs archivieren nach')), h('p', {}, T('Tabs, die du so lange nicht angeschaut hast, schließen sich und landen im Verlauf unter Archivierte Tabs.'))), archSeg,
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Animationen reduzieren')), h('p', {}, T('Spart Leistung auf schwächeren PCs.'))), redT),
     h('div', { class: 'srow' }, h('div', {}, h('div', {}, T('Inaktive Tabs schlafen legen')), h('p', {}, T('Tabs, die du 20 Minuten nicht benutzt, geben ihren Speicher frei und laden beim Öffnen neu.'))), sleepT));
+  const c16 = card('folder', T('Tabs & Downloads'),
+    tog('tabPreview', T('Tab Vorschau'), T('Zeigt ein kleines Bild der Seite, wenn du mit der Maus über einen Tab gehst.'), () => S.tabs.forEach(renderTab)),
+    tog('dupWarn', T('Doppelte Tabs melden'), T('Sagt Bescheid, wenn eine Seite schon in einem anderen Tab offen ist.')),
+    tog('sortDownloads', T('Downloads sortieren'), T('Legt Bilder, Videos, Musik, Dokumente, Archive und Programme automatisch in eigene Unterordner.')));
   const c5 = card('key', T('Daten & Sicherheit'),
     h('p', {}, T('Verlauf, Lesezeichen und Einstellungen sind auf deinem PC mit Windows Verschlüsselung (DPAPI) an dein Konto gebunden. Passwörter liegen extra im Tresor mit Master Passwort.')),
     holdButton(T('Alle Browserdaten löschen (halten)'), async () => { await window.api.settings('clearAll'); toast(T('Verlauf, Cookies und Cache gelöscht')); }));
-  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c13, c14, c9, c10, c11, c3, c12, c15, c8, c5,
-    h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} 1.0${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' }, c7, c4, c1, c6, c2, c13, c14, c9, c10, c11, c3, c12, c16, c15, c8, c5,
+    h('p', { style: 'text-align:center;color:var(--faint);font-size:11px;margin:6px 0 0' }, `${BN} ${s.version || ''}${S.brand.footer ? ' · ' + S.brand.footer : ''}`))));
   p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Einstellungen'))), sc);
   elastic(sc);
   stagger($$('.scard', p));
@@ -1623,3 +1635,82 @@ api.on('fullscreen', () => {});
   api.ready();
 })();
 window.addEventListener('blur', () => { if (document.activeElement === addr) addr.blur(); });
+
+
+/* =====================================================================
+   FEATURES 3 (UI): tab preview, QR code, duplicates, colour picker, password generator
+   ===================================================================== */
+let tipTimer = 0, tipOn = false;
+function tipEnter(id, el) {
+  if (!S.settings.tabPreview || id === S.active || document.body.classList.contains('dragging')) return;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    if (!el.isConnected || !el.matches(':hover')) return;
+    const r = el.getBoundingClientRect(); tipOn = true;
+    window.api.feat3('tip', { id, x: r.left + r.width / 2 });
+  }, tipOn ? 60 : 480);
+}
+function tipLeave() {
+  clearTimeout(tipTimer);
+  if (!tipOn) return;
+  tipTimer = setTimeout(() => { tipOn = false; window.api.feat3('tipHide'); }, 80);
+}
+$('#tabs').addEventListener('pointerleave', () => { clearTimeout(tipTimer); if (tipOn) { tipOn = false; window.api.feat3('tipHide'); } });
+
+function openQr() { const r = $('#qrBtn').getBoundingClientRect(); window.api.feat3('qr', { x: r.right || undefined }); }
+$('#qrBtn').onclick = openQr;
+
+window.api.on('dup', (d) => {
+  if (d.id !== S.active) return;
+  const bar = $('#infobar'); bar.innerHTML = '';
+  const close = () => { body.classList.remove('info'); syncLayout(); };
+  bar.append(h('span', { class: 'ico', html: ICON.copy }), h('span', { class: 'msg' }, T('Diese Seite ist schon offen: '), h('b', {}, d.title)),
+    h('button', { class: 'btn primary press', onclick: () => { close(); window.api.feat3('dupSwitch', d); } }, T('Zum Tab wechseln')),
+    h('button', { class: 'btn ghost press', onclick: close }, T('Beide behalten')));
+  body.classList.add('info'); syncLayout();
+  setTimeout(() => { if (!bar.contains(document.activeElement)) close(); }, 9000);
+});
+
+window.api.on('picked', (hex) => {
+  const t = h('div', { class: 'toast' }, h('span', { class: 'swatch', style: `background:${hex}` }), h('span', { class: 'tmsg' }, T('{0} kopiert', hex)));
+  $('#toasts').append(t);
+  if (!S.panel) openPanel('pwgen'); else if (S.panel === 'pwgen') renderPwGen();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 3500);
+});
+
+async function renderPwGen() {
+  const p = panes.pwgen; p.innerHTML = '';
+  let { pw, opts } = await window.api.feat3('pwGen');
+  const out = h('div', { class: 'pwout' });
+  const paint = () => {
+    out.innerHTML = '';
+    for (const ch of pw) out.append(h('span', { class: /[0-9]/.test(ch) ? 'd' : /[A-Za-z]/.test(ch) ? '' : 'y' }, ch));
+    const st = strength(pw); meterBar.style.setProperty('--w', (st / 4 * 100) + '%'); meterBar.dataset.s = st;
+  };
+  const meterBar = h('div', { class: 'pwmeter' });
+  const regen = async (o) => { const r = await window.api.feat3('pwGen', o || opts); pw = r.pw; opts = r.opts; paint(); out.animate([{ opacity: .3, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' }); };
+  const lenVal = h('span', { class: 'hexval' }, String(opts.len));
+  const range = h('input', { type: 'range', min: 8, max: 64, value: opts.len, class: 'range' });
+  range.oninput = () => { lenVal.textContent = range.value; };
+  range.onchange = () => regen(Object.assign({}, opts, { len: +range.value }));
+  const optTog = (key, label) => {
+    const b = h('button', { class: 'toggle' + (opts[key] ? ' on' : ''), onclick: () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); regen(Object.assign({}, opts, { [key]: on })); } });
+    return h('div', { class: 'srow' }, h('div', {}, label), b);
+  };
+  const copyB = h('button', { class: 'btn primary', style: 'flex:1', onclick: async (e) => { await window.api.feat3('pwCopy', pw); burst(e.currentTarget, 14); toast(T('Passwort kopiert, wird in 30s geleert')); } }, ico('copy'), T('Kopieren'));
+  const colors = await window.api.feat3('colors');
+  const colorCard = h('div', { class: 'scard' }, h('h4', { html: ICON.target }, T('Farbpipette')),
+    h('p', {}, T('Nimm eine Farbe von der aktuellen Seite. Der Hex Code landet in der Zwischenablage.')),
+    h('button', { class: 'btn', onclick: () => window.api.feat3('pick') }, T('Farbe von der Seite nehmen')),
+    colors.length ? h('div', { class: 'swatches' }, ...colors.map(c => h('button', { class: 'cchip press', title: c, style: `--c:${c}`, onclick: async (e) => { await window.api.feat3('copy', c); burst(e.currentTarget, 8); toast(T('{0} kopiert', c)); } }, h('i'), h('span', {}, c)))) : null);
+  const sc = h('div', { class: 'scroll' }, h('div', { class: 'inner' }, h('div', { class: 'sbox' },
+    h('div', { class: 'scard' }, h('h4', { html: ICON.dice }, T('Passwort Generator')),
+      out, meterBar,
+      h('div', { class: 'gen' }, copyB, h('button', { class: 'btn', title: T('Neu würfeln'), onclick: (e) => { burst(e.currentTarget, 8); regen(); } }, ico('dice'), T('Neu'))),
+      h('div', { class: 'srow' }, h('div', {}, T('Länge')), lenVal), range,
+      optTog('digits', T('Zahlen')), optTog('symbols', T('Sonderzeichen')),
+      h('p', {}, T('Wird lokal auf deinem PC erzeugt. Ähnliche Zeichen wie l, 1, O und 0 sind weggelassen. Rechtsklick in ein Passwort Feld fügt direkt eins ein.'))),
+    colorCard)));
+  p.append(h('div', { class: 'pane-head' }, h('h3', {}, T('Werkzeuge'))), sc);
+  paint(); elastic(sc); stagger($$('.scard', p));
+}

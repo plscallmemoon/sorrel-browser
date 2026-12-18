@@ -46,6 +46,13 @@
 * **Search all open tabs** at once (Ctrl+Shift+F) with highlighted snippets
 * **Dead links**: for 404 pages Sorrel offers the archived copy from the Internet Archive
 * **Tab archive**: tabs you did not look at for a set number of days close and wait in History
+* **Tab preview**: hover over a tab to see a small picture of the page
+* **Duplicate tabs**: Sorrel tells you when a page is already open and can close all duplicates at once
+* **QR code** for the current page, to open it on your phone without any sync
+* **Colour picker**: take any colour from a web page, the hex code goes to the clipboard and the last colours are kept
+* **Password generator** with length and character options, also by right clicking a password field
+* **Reverse image search**: right click an image and search it with Google Lens, Bing, TinEye or Yandex
+* **Download sorter**: images, videos, music, documents, archives and programs land in their own subfolders
 * **Installer** with registration as default browser, optional **update check** against GitHub releases
 * Lots of small interruptible animations (tab indicator, morphing icons, hold to confirm, number counters …)
 
@@ -72,6 +79,7 @@
 
 * No telemetry, no accounts, no analytics.
 * Network requests Sorrel makes on its own: downloading the ad block engine from Ghostery's CDN (on first start and every few days) and, if enabled, one update check against the GitHub releases API at startup. Watched pages are loaded in the background at the interval you choose. Everything else is the websites you open and the search engine you choose.
+* QR codes, generated passwords and colour picks are made locally. Reverse image search only sends the image address to the service you pick, and only when you click it.
 * Favicons are taken from the pages you visit. No third party favicon service is used.
 * History, bookmarks and settings are encrypted at rest with Windows DPAPI. Details in [SECURITY.md](SECURITY.md).
 
@@ -157,7 +165,7 @@ Third party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 
 Sorrel ist ein kleiner Desktop Browser für Windows mit eingebautem Werbeblocker, verschlüsseltem Passwort Tresor und frei wählbaren Farben. Die Oberfläche startet auf Englisch und kann in den Einstellungen auf Deutsch, Spanisch, Französisch, Chinesisch oder Japanisch umgestellt werden.
 
-**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Lautstärke pro Tab, Video Tempo überall, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links, Tab Archiv, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
+**Funktionen:** Tabs mit Drag and Drop, Werbe und Tracker Blocker, eigene Startseite, Suchmaschine wählbar, Lesezeichen, Verlauf und Downloads im Seitenpanel, Strg+F Suche, Leseansicht, Bild in Bild, Screenshots der ganzen Seite, Tab Gruppen, Arbeitsbereiche, Split View, Container Tabs, Web Apps in der Seitenleiste, Fokus Modus, Notizen pro Seite, Zeit Statistik, Installer als Standardbrowser, Lautstärke pro Tab, Video Tempo überall, Dunkelmodus pro Seite, Link Vorschau mit Shift Klick, Seiten beobachten mit Benachrichtigung, Suche über alle Tabs, Internet Archive bei toten Links, Tab Archiv, Tab Vorschau beim Hovern, Hinweis bei doppelten Tabs, QR Code fürs Handy, Farbpipette, Passwort Generator, Bild rückwärts suchen, automatisch sortierte Downloads, Passwort Tresor mit AES 256, Master Passwort, Wiederherstellung per Code plus Sicherheitsfrage, CSV Import und Backup, Website Berechtigungen nur nach Nachfrage, HTTPS zuerst, private Tabs, Autostart, eigene Akzentfarbe mit automatisch passender Palette, Dunkel und Hell Modus, schlafende Tabs und ein Modus mit weniger Animationen für schwächere PCs.
 
 **Datenschutz:** Keine Telemetrie, keine Konten. Verlauf, Lesezeichen und Einstellungen werden lokal mit Windows DPAPI verschlüsselt. Der Tresor ist mit deinem Master Passwort verschlüsselt und kann ohne dieses Passwort nicht wiederhergestellt werden.
 
